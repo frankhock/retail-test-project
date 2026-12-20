@@ -26,7 +26,7 @@
   <tbody>
     <% @inventory_checks.each do |event| %>
       <tr>
-        <td><%= event.event_time&.strftime("%Y-%m-%d %H:%M") %></td>
+        <td><%= format_event_time(event.event_time) %></td>
         <td><%= event.inventory_present ? "Yes" : "No" %></td>
         <td><%= event.store&.address %></td>
       </tr>
@@ -46,7 +46,7 @@
   <tbody>
     <% @price_checks.each do |event| %>
       <tr>
-        <td><%= event.event_time&.strftime("%Y-%m-%d %H:%M") %></td>
+        <td><%= format_event_time(event.event_time) %></td>
         <td><%= format_price(event.price_cents) %></td>
         <td><%= event.store&.address %></td>
       </tr>
