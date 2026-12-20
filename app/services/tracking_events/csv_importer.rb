@@ -8,8 +8,12 @@ module TrackingEvents
     REQUIRED_HEADERS = ["Address", "Product Name", "Date"].freeze
     CHECK_HEADERS = ["Inventory Present", "Price"].freeze
     INVENTORY_VALUES = {
-      "true" => true, "t" => true, "1" => true,
-      "false" => false, "f" => false, "0" => false
+      "0" => false,
+      "1" => true,
+      "f" => false,
+      "false" => false,
+      "t" => true,
+      "true" => true
     }.freeze
     MAX_PRICE_CENTS = 2_147_483_647
     BATCH_SIZE = 1_000
@@ -43,7 +47,12 @@ module TrackingEvents
     def import
       processed_count = 0
       created_count = 0
-      rejections = Hash.new { |tallies, reason| tallies[reason] = { count: 0, records: [] } }
+      rejections = Hash.new do |tallies, reason|
+        tallies[reason] = {
+          count: 0,
+          records: []
+        }
+      end
       fingerprint = Digest::SHA256.file(@path).hexdigest
       progress = TrackingEventImport.find_by(fingerprint: fingerprint)
       return Report.new(0, 0, rejections) if progress&.completed?
@@ -147,8 +156,11 @@ module TrackingEvents
       return nil, reason if reason
 
       attributes = {
-        store_id: store_id, product_id: product_id, event_time: event_time,
-        inventory_present: inventory_present, price_cents: price_cents
+        event_time: event_time,
+        inventory_present: inventory_present,
+        price_cents: price_cents,
+        product_id: product_id,
+        store_id: store_id
       }
       [ attributes, nil ]
     end
