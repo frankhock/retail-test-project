@@ -6,12 +6,12 @@
 </p>
 
 <p>
-  <strong>Total Tracking Events:</strong>
-  <%= @store.tracking_events.size %>
+  <strong>Total Inventory Checks:</strong>
+  <%= @inventory_checks.size %>
 </p>
 
-<h2>Tracking Events</h2>
-<table>
+<h2>Inventory Checks</h2>
+<table id="inventory-checks">
   <thead>
     <tr>
       <th>Event Time</th>
@@ -21,12 +21,32 @@
     </tr>
   </thead>
   <tbody>
-    <% @store.tracking_events.each do |event| %>
+    <% @inventory_checks.each do |event| %>
       <tr>
-        <td><%= event.event_time&.strftime("%Y-%m-%d %H:%M") %></td>
+        <td><%= format_event_time(event.event_time) %></td>
         <td><%= event.inventory_present ? "Yes" : "No" %></td>
         <td><%= link_to event.product.name, product_path(event.product) %></td>
         <td><%= event.product.brand&.name %></td>
+      </tr>
+    <% end %>
+  </tbody>
+</table>
+
+<h2>Price Checks</h2>
+<table id="price-checks">
+  <thead>
+    <tr>
+      <th>Event Time</th>
+      <th>Price</th>
+      <th>Product</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% @price_checks.each do |event| %>
+      <tr>
+        <td><%= format_event_time(event.event_time) %></td>
+        <td><%= format_price(event.price_cents) %></td>
+        <td><%= link_to event.product.name, product_path(event.product) %></td>
       </tr>
     <% end %>
   </tbody>
