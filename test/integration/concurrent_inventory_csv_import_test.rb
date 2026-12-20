@@ -1,6 +1,7 @@
 require "test_helper"
 require "digest/sha2"
 require "tempfile"
+require "timeout"
 
 class ConcurrentInventoryCsvImportTest < ActiveSupport::TestCase
   self.fixture_table_names = []
@@ -23,20 +24,29 @@ class ConcurrentInventoryCsvImportTest < ActiveSupport::TestCase
       start = Queue.new
       workers = Array.new(2) do
         Thread.new do
-          ready << true
-          start.pop
-          TrackingEvent.connection_pool.with_connection do
+          TrackingEvent.connection_pool.with_connection do |connection|
+            ready << connection.select_value("SELECT pg_backend_pid()")
+            start.pop
             TrackingEvents::CsvImporter.new(path).call
           end
         end
       end
-      workers.size.times { ready.pop }
-      workers.size.times { start << true }
+
+      connection = TrackingEvent.lease_connection
+      connection.transaction do
+        # Hold back the first insert until both importers are waiting on database locks.
+        connection.execute("LOCK TABLE tracking_events IN SHARE MODE")
+        worker_pids = Timeout.timeout(5) { workers.map { ready.pop } }
+        start.close
+        wait_for_blocked_imports(connection, worker_pids)
+      end
 
       reports = workers.map(&:value)
       assert_equal 1_001, reports.sum(&:created_count)
       assert_equal({ true => 1_000, false => 1 }, product.tracking_events.group(:inventory_present).count)
     ensure
+      start&.close
+      workers&.each { |worker| worker.join if worker.alive? }
       TrackingEventImport.where(fingerprint: fingerprint).delete_all if fingerprint
     end
   ensure
@@ -46,5 +56,22 @@ class ConcurrentInventoryCsvImportTest < ActiveSupport::TestCase
     end
     store&.destroy!
     brand&.destroy!
+  end
+
+  private
+
+  def wait_for_blocked_imports(connection, worker_pids)
+    TrackingEvent.uncached do
+      Timeout.timeout(5) do
+        loop do
+          blocked = worker_pids.all? do |pid|
+            connection.select_value("SELECT cardinality(pg_blocking_pids(#{Integer(pid)}))").positive?
+          end
+          break if blocked
+
+          sleep 0.01
+        end
+      end
+    end
   end
 end

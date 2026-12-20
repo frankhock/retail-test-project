@@ -53,19 +53,18 @@ module TrackingEvents
         progress ||= TrackingEventImport.create_or_find_by!(fingerprint: fingerprint)
         next if progress.completed?
 
-        stores = catalog_lookup(Store, :address)
-        products = catalog_lookup(Product, :name)
+        store_ids_by_address = catalog_lookup(Store, :address)
+        product_ids_by_name = catalog_lookup(Product, :name)
         committed_record_number = progress.last_record_number
         remaining = csv.each.with_index(2).lazy.drop_while { |_, number| number <= committed_record_number }
 
         remaining.each_slice(BATCH_SIZE) do |records|
-          last_record_number = records.last.last
-
           progress.with_lock(requires_new: true) do
-            next if last_record_number <= progress.last_record_number
+            records = records.drop_while { |_, number| number <= progress.last_record_number }
+            next if records.empty?
 
             events = records.filter_map do |fields, record_number|
-              attributes, reason = tracking_event_attributes(headers, fields, stores, products)
+              attributes, reason = tracking_event_attributes(headers, fields, store_ids_by_address, product_ids_by_name)
               if reason
                 rejection = rejections[reason]
                 rejection[:count] += 1
@@ -75,6 +74,7 @@ module TrackingEvents
             end
 
             TrackingEvent.insert_all!(events, returning: false) if events.any?
+            _, last_record_number = records.last
             progress.update!(last_record_number: last_record_number)
             processed_count += records.size
             created_count += events.size
@@ -104,7 +104,7 @@ module TrackingEvents
       raise InvalidCsv, "Invalid CSV headers (#{errors.join(', ')})" if errors.any?
     end
 
-    def tracking_event_attributes(headers, fields, stores, products)
+    def tracking_event_attributes(headers, fields, store_ids_by_address, product_ids_by_name)
       return nil, "wrong column count" unless fields.size == headers.size
       return nil, "null byte in field" if fields.any? { |field| field&.include?("\0") }
 
@@ -120,10 +120,10 @@ module TrackingEvents
       return nil, "missing store address" if address.blank?
       return nil, "missing product name" if product_name.blank?
 
-      store_id, reason = catalog_id(stores, address, "store")
+      store_id, reason = catalog_id(store_ids_by_address, address, "store")
       return nil, reason if reason
 
-      product_id, reason = catalog_id(products, product_name, "product")
+      product_id, reason = catalog_id(product_ids_by_name, product_name, "product")
       return nil, reason if reason
 
       [ { store_id: store_id, product_id: product_id, event_time: event_time, inventory_present: inventory_present }, nil ]

@@ -22,7 +22,7 @@ The importer creates one Tracking Event per accepted CSV record, including recor
 
 The importer loads the store and product lookups once and streams the CSV in batches of 1,000 source records. Each batch locks the file's progress row in PostgreSQL and commits the events and checkpoint together. The checkpoint covers accepted and rejected records, including batches where every record was rejected. Reports count only records committed by the current run. A malformed CSV leaves earlier batches committed and discards the unfinished batch.
 
-Keep the input unchanged throughout the run, including while the importer fingerprints it. An unchanged retry scans past the checkpoint and starts writing at the first uncommitted batch. A completed file returns after fingerprinting, even when supplied under another path.
+Keep the input unchanged throughout the run, including while the importer fingerprints it. An unchanged retry scans past the checkpoint and starts writing at the first uncommitted batch. A retry produces the same events as a clean run when store and product matches stay the same across attempts. Each attempt loads the current catalog, and the outcomes of committed records are final. A completed file returns after fingerprinting, even when supplied under another path.
 
 To replace a partial import, read `last_record_number` in `tracking_event_imports` for the original file's SHA-256 hex digest. Record 1 is the header. Put the header, corrected rejected records, and any records after the checkpoint into a new CSV and finish the import with that file. Once the replacement is imported, reusing the original can duplicate the records after its checkpoint. Editing the full file also changes its fingerprint and imports every accepted record again.
 

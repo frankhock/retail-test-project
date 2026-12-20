@@ -54,9 +54,7 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
   end
 
   test "retry rolls back an interrupted batch and skips committed rejections" do
-    contents = "Address,Product Name,Date,Inventory Present\n" +
-      "10 Market Street,Trail Mix,2025-01-02,True\n" +
-      "10 Market Street,Trail Mix,2025-01-03,invalid\n" * 999 +
+    contents = csv_with_one_full_batch +
       "New Market Street,Trail Mix,2025-01-04,True\n" * 1_000 +
       "10 Market Street,Trail Mix,2025-01-05,False\n"
 
@@ -234,9 +232,7 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
 
   test "a malformed CSV reports only committed batches before failing" do
     task = import_task
-    contents = "Address,Product Name,Date,Inventory Present\n" +
-      "10 Market Street,Trail Mix,2025-01-02,True\n" +
-      "10 Market Street,Trail Mix,2025-01-03,invalid\n" * 999 +
+    contents = csv_with_one_full_batch +
       "10 Market Street,Trail Mix,2025-01-04,True\n" +
       "10 Market Street,Trail Mix,2025-01-05,\"True\n"
 
@@ -255,6 +251,12 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def csv_with_one_full_batch
+    "Address,Product Name,Date,Inventory Present\n" +
+      "10 Market Street,Trail Mix,2025-01-02,True\n" +
+      "10 Market Street,Trail Mix,2025-01-03,invalid\n" * 999
+  end
 
   def import_task
     name = "tracking_events:import"
