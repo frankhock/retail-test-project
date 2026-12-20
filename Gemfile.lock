@@ -154,6 +154,10 @@ GEM
       racc (~> 1.4)
     nokogiri (1.19.7-x86_64-linux-gnu)
       racc (~> 1.4)
+    pagy (43.8.11)
+      json
+      uri
+      yaml
     pg (1.7.0-aarch64-linux)
     pg (1.7.0-arm64-darwin)
     pg (1.7.0-x86_64-linux)
@@ -256,6 +260,7 @@ GEM
     websocket-extensions (0.1.5)
     xpath (3.2.0)
       nokogiri (~> 1.8)
+    yaml (0.4.0)
     zeitwerk (2.8.3)
 
 PLATFORMS
@@ -271,6 +276,7 @@ DEPENDENCIES
   debug
   importmap-rails
   jbuilder
+  pagy (~> 43.0)
   pg (~> 1.1)
   puma (>= 5.0)
   rails (~> 8.1.4)

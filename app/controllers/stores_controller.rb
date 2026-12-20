@@ -5,8 +5,10 @@ class StoresController < ApplicationController
 
   def show
     @store = Store.find(params[:id])
-    @inventory_checks = @store.tracking_events.inventory_checks
-    @price_checks = @store.tracking_events.price_checks.includes(:product)
+    @inventory_pagy, @inventory_checks = pagy(:offset,
+      @store.tracking_events.inventory_checks.newest_first.includes(product: :brand), limit: 50, page_key: "inventory_page")
+    @price_pagy, @price_checks = pagy(:offset,
+      @store.tracking_events.price_checks.newest_first.includes(:product), limit: 50, page_key: "price_page")
   end
 end
 

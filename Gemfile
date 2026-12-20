@@ -26,6 +26,8 @@ gem "stimulus-rails"
 # Build JSON APIs with ease [https://github.com/rails/jbuilder]
 gem "jbuilder"
 
+gem "pagy", "~> 43.0"
+
 # CSV is a bundled gem since Ruby 3.4; TrackingEvents::CsvImporter needs it
 gem "csv"
 

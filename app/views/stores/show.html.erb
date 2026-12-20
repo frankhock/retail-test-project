@@ -7,7 +7,7 @@
 
 <p>
   <strong>Total Inventory Checks:</strong>
-  <%= @inventory_checks.size %>
+  <%= @inventory_pagy.count %>
 </p>
 
 <h2>Inventory Checks</h2>
@@ -31,6 +31,7 @@
     <% end %>
   </tbody>
 </table>
+<%== @inventory_pagy.series_nav(aria_label: "Inventory check pages", fragment: "inventory-checks") if @inventory_pagy.last > 1 %>
 
 <h2>Price Checks</h2>
 <table id="price-checks">
@@ -51,6 +52,7 @@
     <% end %>
   </tbody>
 </table>
+<%== @price_pagy.series_nav(aria_label: "Price check pages", fragment: "price-checks") if @price_pagy.last > 1 %>
 
 <nav>
   <%= link_to "Back to Stores", stores_path %> |

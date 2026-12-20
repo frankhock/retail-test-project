@@ -13,3 +13,18 @@
  *= require_tree .
  *= require_self
  */
+
+.pagy.series-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-block: 0.5rem 1rem;
+}
+
+.pagy.series-nav a {
+  padding: 0.25rem 0.5rem;
+}
+
+.pagy.series-nav [aria-current="page"] {
+  font-weight: bold;
+}
