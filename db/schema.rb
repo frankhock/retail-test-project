@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_224000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_225500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -49,7 +49,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_224000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "price_cents"
+    t.index ["product_id", "event_time", "id"], name: "index_tracking_events_on_product_price_history", order: { event_time: "DESC NULLS LAST", id: :desc }, where: "(price_cents IS NOT NULL)"
     t.index ["product_id"], name: "index_tracking_events_on_product_id"
+    t.index ["store_id", "event_time", "id"], name: "index_tracking_events_on_store_price_history", order: { event_time: "DESC NULLS LAST", id: :desc }, where: "(price_cents IS NOT NULL)"
     t.index ["store_id"], name: "index_tracking_events_on_store_id"
     t.check_constraint "(inventory_present IS NOT NULL OR price_cents IS NOT NULL) AND (price_cents IS NULL OR price_cents >= 0)", name: "tracking_events_valid_checks"
   end
