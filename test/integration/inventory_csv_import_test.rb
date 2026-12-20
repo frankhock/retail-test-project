@@ -1,6 +1,7 @@
 require "test_helper"
 require "rake"
 require "tempfile"
+require "tmpdir"
 
 class InventoryCsvImportTest < ActionDispatch::IntegrationTest
   self.fixture_table_names = []
@@ -104,6 +105,30 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
         assert_includes output, "invalid inventory value: 1 (source records: 3)"
       end
     end
+  end
+
+  test "the import task keeps an explicit whitespace-only filename" do
+    task = import_task
+    original_root = Rails.root
+
+    Dir.mktmpdir do |directory|
+      Rails.application.config.root = Pathname.new(directory)
+      Dir.chdir(directory) do
+        File.write(" ", "Address,Product Name,Date,Inventory Present\n")
+        _, arguments = Rake.application.parse_task_string('tracking_events:import[\ ]')
+
+        output, errors = capture_io do
+          task.invoke(*arguments)
+        rescue SystemExit => error
+          flunk "Import failed for an existing whitespace-only filename (exit #{error.status})"
+        end
+
+        assert_empty errors
+        assert_includes output, "Rows processed=0 created=0 rejected=0"
+      end
+    end
+  ensure
+    Rails.application.config.root = original_root
   end
 
   test "the import task exits with a diagnostic for invalid headers or malformed CSV" do
