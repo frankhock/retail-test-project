@@ -28,12 +28,12 @@ To replace a partial import, read `last_record_number` in `tracking_event_import
 
 ### Reset tracking events in Docker development
 
-To start both CSV imports over, back up any tracking data you want to keep, then clear the events and their import checkpoints together. The seeded stores, products, and brands stay available for matching.
+To start both CSV imports over, back up any tracking data you want to keep, then clear the events, import checkpoints, and inventory alerts together. The seeded stores, products, and brands stay available for matching.
 
 ```bash
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U retail \
   -d retail_test_project_development \
-  -c 'TRUNCATE TABLE public.tracking_event_imports, public.tracking_events RESTART IDENTITY;'
+  -c 'TRUNCATE TABLE public.tracking_event_imports, public.tracking_events, public.inventory_alerts RESTART IDENTITY;'
 ```
 
 Run the bundled inventory and sample price imports using the [Compose import commands](README.md#local-development-with-docker-compose). On a fresh seed, these files produce 1,000,006 tracking events and two completed import checkpoints.

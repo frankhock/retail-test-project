@@ -1,0 +1,35 @@
+<h1>Inventory Alerts</h1>
+
+<% if @pagy.count.zero? %>
+  <p>No inventory alerts yet.</p>
+<% else %>
+  <table>
+    <thead>
+      <tr>
+        <th>Brand</th>
+        <th>Store</th>
+        <th>Product</th>
+        <th>First Out-of-stock Check</th>
+        <th>Second Out-of-stock Check</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @alerts.each do |alert| %>
+        <tr>
+          <td><%= link_to alert.brand.name, brand_path(alert.brand) %></td>
+          <td><%= link_to alert.store.address, store_path(alert.store) %></td>
+          <td><%= link_to alert.product.name, product_path(alert.product) %></td>
+          <td><%= alert_observation_time alert.first_event_time %></td>
+          <td><%= alert_observation_time alert.second_event_time %></td>
+          <td><%= link_to "View", alert_path(alert) %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+  <%== @pagy.series_nav(aria_label: "Inventory alert pages") if @pagy.last > 1 %>
+<% end %>
+
+<nav class="detail-navigation" aria-label="Related pages">
+  <%= link_to "Stores", stores_path %>
+</nav>

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_225500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_230000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -18,6 +18,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_225500) do
     t.string "name"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+  end
+
+  create_table "inventory_alerts", force: :cascade do |t|
+    t.bigint "store_id", null: false
+    t.bigint "product_id", null: false
+    t.datetime "first_event_time", null: false
+    t.datetime "second_event_time", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["product_id"], name: "index_inventory_alerts_on_product_id"
+    t.index ["second_event_time", "id"], name: "index_inventory_alerts_on_second_event_time_and_id"
+    t.index ["store_id", "product_id", "second_event_time"], name: "index_inventory_alerts_on_store_product_trigger", unique: true
+    t.check_constraint "first_event_time < second_event_time", name: "inventory_alerts_trigger_times_in_order"
   end
 
   create_table "products", force: :cascade do |t|
@@ -56,6 +69,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_225500) do
     t.check_constraint "(inventory_present IS NOT NULL OR price_cents IS NOT NULL) AND (price_cents IS NULL OR price_cents >= 0)", name: "tracking_events_valid_checks"
   end
 
+  add_foreign_key "inventory_alerts", "products"
+  add_foreign_key "inventory_alerts", "stores"
   add_foreign_key "products", "brands"
   add_foreign_key "tracking_events", "products"
   add_foreign_key "tracking_events", "stores"

@@ -66,6 +66,14 @@ In the quoted task argument, escape commas in the path as `\,`. The task reports
 
 Retry an interrupted import with the same unchanged file. A replay of a completed file creates zero events. See the [import notes](NOTES.md#tracking-event-imports) for how to submit corrections after a partial import.
 
+To backfill alerts from existing tracking history or reconcile alerts after correcting that history, run:
+
+```bash
+docker compose exec web bin/rails inventory_alerts:refresh
+```
+
+Open [Inventory Alerts](http://localhost:3000/alerts) to browse the results.
+
 Run the Rails test suite with:
 ```bash
 docker compose exec web bin/rails test
