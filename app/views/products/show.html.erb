@@ -14,47 +14,59 @@
   <%= @inventory_pagy.count %>
 </p>
 
-<h2>Inventory Checks</h2>
-<table id="inventory-checks">
-  <thead>
-    <tr>
-      <th>Event Time</th>
-      <th>Inventory Present?</th>
-      <th>Store Address</th>
-    </tr>
-  </thead>
-  <tbody>
-    <% @inventory_checks.each do |event| %>
-      <tr>
-        <td><%= format_event_time(event.event_time) %></td>
-        <td><%= event.inventory_present ? "Yes" : "No" %></td>
-        <td><%= event.store&.address %></td>
-      </tr>
-    <% end %>
-  </tbody>
-</table>
-<%== @inventory_pagy.series_nav(aria_label: "Inventory check pages", fragment: "inventory-checks") if @inventory_pagy.last > 1 %>
+<section id="inventory-checks" aria-labelledby="inventory-checks-heading">
+  <h2 id="inventory-checks-heading">Inventory Checks</h2>
+  <% if @inventory_pagy.count.zero? %>
+    <p>No inventory checks yet.</p>
+  <% else %>
+    <table>
+      <thead>
+        <tr>
+          <th>Event Time</th>
+          <th>Inventory Present?</th>
+          <th>Store Address</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @inventory_checks.each do |event| %>
+          <tr>
+            <td><%= format_event_time(event.event_time) %></td>
+            <td><%= event.inventory_present ? "Yes" : "No" %></td>
+            <td><%= event.store&.address %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+    <%== @inventory_pagy.series_nav(aria_label: "Inventory check pages", fragment: "inventory-checks") if @inventory_pagy.last > 1 %>
+  <% end %>
+</section>
 
-<h2>Price Checks</h2>
-<table id="price-checks">
-  <thead>
-    <tr>
-      <th>Event Time</th>
-      <th>Price</th>
-      <th>Store Address</th>
-    </tr>
-  </thead>
-  <tbody>
-    <% @price_checks.each do |event| %>
-      <tr>
-        <td><%= format_event_time(event.event_time) %></td>
-        <td><%= format_price(event.price_cents) %></td>
-        <td><%= event.store&.address %></td>
-      </tr>
-    <% end %>
-  </tbody>
-</table>
-<%== @price_pagy.series_nav(aria_label: "Price check pages", fragment: "price-checks") if @price_pagy.last > 1 %>
+<section id="price-checks" aria-labelledby="price-checks-heading">
+  <h2 id="price-checks-heading">Price Checks</h2>
+  <% if @price_pagy.count.zero? %>
+    <p>No price checks yet.</p>
+  <% else %>
+    <table>
+      <thead>
+        <tr>
+          <th>Event Time</th>
+          <th>Price</th>
+          <th>Store Address</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @price_checks.each do |event| %>
+          <tr>
+            <td><%= format_event_time(event.event_time) %></td>
+            <td><%= format_price(event.price_cents) %></td>
+            <td><%= event.store&.address %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+    <%== @price_pagy.series_nav(aria_label: "Price check pages", fragment: "price-checks") if @price_pagy.last > 1 %>
+  <% end %>
+</section>
 
 <nav class="detail-navigation" aria-label="Related pages">
   <%= link_to "Back to Products", products_path %>

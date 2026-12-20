@@ -23,6 +23,30 @@ class TrackingEventHistoriesTest < ActionDispatch::IntegrationTest
     assert_independent_histories(store_path(@store))
   end
 
+  test "a product with inventory checks explains its empty price history" do
+    product = Product.create!(name: "Oat Bars", brand: @product.brand)
+    TrackingEvent.create!(product: product, store: @store, event_time: Time.utc(2025, 1, 4), inventory_present: true)
+
+    get product_path(product)
+
+    assert_response :success
+    assert_select "#inventory-checks tbody tr", count: 1
+    assert_select "#price-checks p", text: "No price checks yet."
+    assert_select "#price-checks table", count: 0
+  end
+
+  test "a store with price checks explains its empty inventory history" do
+    store = Store.create!(address: "20 Market Street")
+    TrackingEvent.create!(product: @product, store: store, event_time: Time.utc(2025, 1, 4), price_cents: 300)
+
+    get store_path(store)
+
+    assert_response :success
+    assert_select "#price-checks tbody tr", count: 1
+    assert_select "#inventory-checks p", text: "No inventory checks yet."
+    assert_select "#inventory-checks table", count: 0
+  end
+
   test "a stale page still shows a history that now fits on one page" do
     other_store = Store.create!(address: "20 Market Street")
     TrackingEvent.create!(product: @product, store: other_store, event_time: Time.utc(2025, 1, 4), price_cents: 300)
