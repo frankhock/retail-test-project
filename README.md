@@ -48,6 +48,14 @@ To import the tracking events, run:
 docker compose exec web bin/rails tracking_events:import
 ```
 
+To import another CSV, pass a path visible to the `web` container.
+
+```bash
+docker compose exec web bin/rails 'tracking_events:import[path/to/checks.csv]'
+```
+
+The task reports skipped records by reason. The report numbers CSV records starting with the header as record 1. Invalid headers or malformed CSV cause the task to exit with an error.
+
 Run the Rails test suite with:
 ```bash
 docker compose exec web bin/rails test

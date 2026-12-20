@@ -1,0 +1,148 @@
+require "test_helper"
+require "rake"
+require "tempfile"
+
+class InventoryCsvImportTest < ActionDispatch::IntegrationTest
+  self.fixture_table_names = []
+
+  setup do
+    brand = Brand.create!(name: "Test Brand")
+    @product = Product.create!(name: "Trail Mix", brand: brand)
+    @store = Store.create!(address: "10 Market Street")
+  end
+
+  test "stock history includes explicit out-of-stock checks and skips unknown inventory values" do
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail Mix,2025-01-02,FaLsE
+      10 Market Street,Trail Mix,2025-01-03,unknown
+    CSV
+      TrackingEvents::CsvImporter.new(path).call
+    end
+
+    get product_path(@product)
+
+    assert_response :success
+    assert_select "tbody tr", count: 1 do
+      assert_select "td", text: "2025-01-02 00:00"
+      assert_select "td", text: "No"
+      assert_select "td", text: @store.address
+    end
+  end
+
+  test "invalid headers fail before any tracking events are inserted" do
+    invalid_headers = {
+      "Address,Product Name,Date" => /missing.*Inventory Present/i,
+      "Address,Product Name,Date,Inventory Present,Date" => /duplicate.*Date/i,
+      "Address,Product Name,Date,Inventory Present, " => /blank/i,
+      "Address,Product Name,Date,Inventory Present,Extra" => /unrecognized.*Extra/i
+    }
+
+    invalid_headers.each do |headers, diagnostic|
+      with_csv("#{headers}\n10 Market Street,Trail Mix,2025-01-02,True\n") do |path|
+        assert_no_difference("TrackingEvent.count") do
+          error = assert_raises(TrackingEvents::CsvImporter::InvalidHeaders) do
+            TrackingEvents::CsvImporter.new(path).call
+          end
+          assert_match diagnostic, error.message
+        end
+      end
+    end
+  end
+
+  test "only valid rows are imported and the report explains each rejection" do
+    2.times do
+      Store.create!(address: "20 Market Street")
+      Product.create!(name: "Bread", brand: @product.brand)
+    end
+
+    contents = <<~CSV
+      Date,Inventory Present,Product Name,Address
+      2025-01-02,1,Trail Mix,10 Market Street
+      2025-1-02,True,Trail Mix,10 Market Street
+      2025-02-30,True,Trail Mix,10 Market Street
+      2025-01-02,,Trail Mix,10 Market Street
+      2025-01-02,True,Trail Mix,20 Market Street
+      2025-01-02,True,Bread,10 Market Street
+      2025-01-02,True,Trail Mix,Missing Store
+      2025-01-02,True,Missing Product,10 Market Street
+      2025-01-02,True,Trail Mix
+    CSV
+    contents += "2025-02-30,True,Trail Mix,10 Market Street\n" * 10
+
+    with_csv(contents) do |path|
+      assert_difference("TrackingEvent.count", 1) do
+        report = TrackingEvents::CsvImporter.new(path).call.to_s
+
+        assert_includes report, "Rows processed=19 created=1 rejected=18"
+        assert_includes report.lines.map(&:chomp),
+          "invalid date: 12 (source records: 3, 4, 11, 12, 13, 14, 15, 16, 17, 18)"
+        assert_includes report, "invalid inventory value: 1 (source records: 5)"
+        assert_includes report, "ambiguous store: 1 (source records: 6)"
+        assert_includes report, "ambiguous product: 1 (source records: 7)"
+        assert_includes report, "unknown store: 1 (source records: 8)"
+        assert_includes report, "unknown product: 1 (source records: 9)"
+        assert_includes report, "wrong column count: 1 (source records: 10)"
+      end
+    end
+  end
+
+  test "the import task accepts a CSV path and prints its results" do
+    task = import_task
+    assert_includes task.arg_names, :path
+
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail Mix,2025-01-02,T
+      10 Market Street,Trail Mix,2025-01-02,invalid
+    CSV
+      assert_difference("TrackingEvent.count", 1) do
+        output, errors = capture_io { task.invoke(path) }
+
+        assert_empty errors
+        assert_includes output, "Rows processed=2 created=1 rejected=1"
+        assert_includes output, "invalid inventory value: 1 (source records: 3)"
+      end
+    end
+  end
+
+  test "the import task exits with a diagnostic for invalid headers or malformed CSV" do
+    task = import_task
+    assert_includes task.arg_names, :path
+
+    invalid_files = {
+      "Address,Product Name,Date\n" => /Invalid CSV headers.*Inventory Present/i,
+      "Address,Product Name,Date,Inventory Present\n10 Market Street,Trail Mix,2025-01-02,\"True\n" => /unclosed quoted field/i
+    }
+
+    invalid_files.each do |contents, diagnostic|
+      with_csv(contents) do |path|
+        assert_no_difference("TrackingEvent.count") do
+          task.reenable
+          _, errors = capture_io do
+            error = assert_raises(SystemExit) { task.invoke(path) }
+            assert_equal 1, error.status
+          end
+
+          assert_match diagnostic, errors
+        end
+      end
+    end
+  end
+
+  private
+
+  def import_task
+    name = "tracking_events:import"
+    Rails.application.load_tasks unless Rake::Task.task_defined?(name)
+    Rake::Task[name].tap(&:reenable)
+  end
+
+  def with_csv(contents)
+    Tempfile.create(["inventory", ".csv"]) do |file|
+      file.write(contents)
+      file.flush
+      yield file.path
+    end
+  end
+end
