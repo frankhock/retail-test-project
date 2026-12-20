@@ -5,11 +5,13 @@ module TrackingEvents
   class CsvImporter
     class InvalidCsv < StandardError; end
 
-    REQUIRED_HEADERS = ["Address", "Product Name", "Date", "Inventory Present"].freeze
+    REQUIRED_HEADERS = ["Address", "Product Name", "Date"].freeze
+    CHECK_HEADERS = ["Inventory Present", "Price"].freeze
     INVENTORY_VALUES = {
       "true" => true, "t" => true, "1" => true,
       "false" => false, "f" => false, "0" => false
     }.freeze
+    MAX_PRICE_CENTS = 2_147_483_647
     BATCH_SIZE = 1_000
     REJECTION_SAMPLE_LIMIT = 10
 
@@ -105,11 +107,12 @@ module TrackingEvents
       named_headers = headers.reject(&:blank?)
       missing = REQUIRED_HEADERS - named_headers
       duplicates = named_headers.tally.select { |_, count| count > 1 }.keys
-      unrecognized = named_headers - REQUIRED_HEADERS
+      unrecognized = named_headers - REQUIRED_HEADERS - CHECK_HEADERS
 
       errors = []
       errors << "blank column names" if headers.size != named_headers.size
       errors << "missing #{missing.inspect}" if missing.any?
+      errors << "missing a check column (Inventory Present or Price)" if named_headers.none? { |header| CHECK_HEADERS.include?(header) }
       errors << "duplicate #{duplicates.inspect}" if duplicates.any?
       errors << "unrecognized #{unrecognized.inspect}" if unrecognized.any?
       raise InvalidCsv, "Invalid CSV headers (#{errors.join(', ')})" if errors.any?
@@ -123,8 +126,14 @@ module TrackingEvents
       event_time = parse_date(row["Date"])
       return nil, "invalid date" unless event_time
 
-      inventory_present = INVENTORY_VALUES[row["Inventory Present"]&.downcase]
-      return nil, "invalid inventory value" if inventory_present.nil?
+      inventory = row["Inventory Present"]
+      inventory_present = INVENTORY_VALUES[inventory&.downcase]
+      return nil, "invalid inventory value" if inventory_present.nil? && inventory.present?
+
+      price = row["Price"].presence
+      price_cents = parse_price(price) if price
+      return nil, "invalid price" if price && price_cents.nil?
+      return nil, "missing check values" if inventory_present.nil? && price_cents.nil?
 
       address = row["Address"]
       product_name = row["Product Name"]
@@ -137,7 +146,11 @@ module TrackingEvents
       product_id, reason = catalog_id(product_ids_by_name, product_name, "product")
       return nil, reason if reason
 
-      [ { store_id: store_id, product_id: product_id, event_time: event_time, inventory_present: inventory_present }, nil ]
+      attributes = {
+        store_id: store_id, product_id: product_id, event_time: event_time,
+        inventory_present: inventory_present, price_cents: price_cents
+      }
+      [ attributes, nil ]
     end
 
     def catalog_lookup(model, field)
@@ -160,6 +173,15 @@ module TrackingEvents
       date if date.year.positive?
     rescue Date::Error
       nil
+    end
+
+    def parse_price(value)
+      amount = /\A0*(\d{1,8})(?:\.(\d{1,2}))?\z/.match(value)
+      return unless amount
+
+      dollars, fraction = amount.captures
+      cents = dollars.to_i * 100 + fraction.to_s.ljust(2, "0").to_i
+      cents if cents <= MAX_PRICE_CENTS
     end
   end
 end

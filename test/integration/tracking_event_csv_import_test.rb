@@ -4,7 +4,7 @@ require "rake"
 require "tempfile"
 require "tmpdir"
 
-class InventoryCsvImportTest < ActionDispatch::IntegrationTest
+class TrackingEventCsvImportTest < ActionDispatch::IntegrationTest
   self.fixture_table_names = []
 
   setup do
@@ -29,6 +29,80 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
       assert_select "td", text: "2025-01-02 00:00"
       assert_select "td", text: "No"
       assert_select "td", text: @store.address
+    end
+  end
+
+  test "the import task accepts a price-only CSV and stores exact cents" do
+    task = import_task
+
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Price
+      10 Market Street,Trail Mix,2025-01-02,0
+      10 Market Street,Trail Mix,2025-01-03,12.4
+      10 Market Street,Trail Mix,2025-01-04,21474836.47
+    CSV
+      assert_difference("TrackingEvent.count", 3) do
+        output, errors = capture_io { task.invoke(path) }
+
+        assert_empty errors
+        assert_includes output, "Rows processed=3 created=3 rejected=0"
+      end
+    end
+
+    assert_equal [[nil, 0], [nil, 1240], [nil, 2147483647]],
+      @product.tracking_events.order(:event_time).pluck(:inventory_present, :price_cents)
+  end
+
+  test "product and store histories show the checks supplied by each CSV record" do
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present,Price
+      10 Market Street,Trail Mix,2025-01-02,False," "
+      10 Market Street,Trail Mix,2025-01-03," ",0
+      10 Market Street,Trail Mix,2025-01-04,True,3.49
+      10 Market Street,Trail Mix,2025-01-05,False,-1
+      10 Market Street,Trail Mix,2025-01-06,True,1.234
+      10 Market Street,Trail Mix,2025-01-07,False,21474836.48
+      10 Market Street,Trail Mix,2025-01-08,True,1e2
+      10 Market Street,Trail Mix,2025-01-09,unknown,4.99
+      10 Market Street,Trail Mix,2025-01-10,," "
+    CSV
+      assert_difference("TrackingEvent.count", 3) do
+        report = TrackingEvents::CsvImporter.new(path).call.to_s
+
+        assert_includes report, "invalid price: 4 (source records: 5, 6, 7, 8)"
+        assert_includes report, "invalid inventory value: 1 (source records: 9)"
+        assert_includes report, "missing check values: 1 (source records: 10)"
+      end
+    end
+
+    {
+      product_path(@product) => @store.address,
+      store_path(@store) => @product.name
+    }.each do |path, counterpart|
+      get path
+
+      assert_response :success
+      assert_select "p", text: /Total Inventory Checks:\s*2/
+      inventory_rows = assert_select "#inventory-checks tbody tr", count: 2
+      price_rows = assert_select "#price-checks tbody tr", count: 2
+
+      assert_equal [["2025-01-02 00:00", "No", counterpart], ["2025-01-04 00:00", "Yes", counterpart]],
+        inventory_rows.map { |row| row.css("td").first(3).map(&:text) }.sort
+      assert_equal [["2025-01-03 00:00", "$0.00", counterpart], ["2025-01-04 00:00", "$3.49", counterpart]],
+        price_rows.map { |row| row.css("td").map(&:text) }.sort
+    end
+
+    {
+      products_path => @product.name,
+      stores_path => @store.address,
+      brand_path(@product.brand) => @product.name
+    }.each do |path, name|
+      get path
+
+      assert_response :success
+      assert_select "tbody tr", text: /#{Regexp.escape(name)}/ do
+        assert_select "td", text: "2"
+      end
     end
   end
 
@@ -93,8 +167,9 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
 
   test "invalid headers fail before any tracking events are inserted" do
     invalid_headers = {
-      "Address,Product Name,Date" => /missing.*Inventory Present/i,
+      "Address,Product Name,Date" => /missing.*Inventory Present or Price/i,
       "Address,Product Name,Date,Inventory Present,Date" => /duplicate.*Date/i,
+      "Address,Product Name,Date,Price,Price" => /duplicate.*Price/i,
       "Address,Product Name,Date,Inventory Present, " => /blank/i,
       "Address,Product Name,Date,Inventory Present,Extra" => /unrecognized.*Extra/i
     }
@@ -138,7 +213,7 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
         assert_includes report, "Rows processed=19 created=1 rejected=18"
         assert_includes report.lines.map(&:chomp),
           "invalid date: 12 (source records: 3, 4, 11, 12, 13, 14, 15, 16, 17, 18)"
-        assert_includes report, "invalid inventory value: 1 (source records: 5)"
+        assert_includes report, "missing check values: 1 (source records: 5)"
         assert_includes report, "ambiguous store: 1 (source records: 6)"
         assert_includes report, "ambiguous product: 1 (source records: 7)"
         assert_includes report, "unknown store: 1 (source records: 8)"
@@ -265,7 +340,7 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
   end
 
   def with_csv(contents)
-    Tempfile.create(["inventory", ".csv"]) do |file|
+    Tempfile.create(["tracking-events", ".csv"]) do |file|
       file.write(contents)
       file.flush
       yield file.path

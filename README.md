@@ -54,6 +54,8 @@ To import another CSV, pass a path visible to the `web` container.
 docker compose exec web bin/rails 'tracking_events:import[path/to/checks.csv]'
 ```
 
+Include `Address`, `Product Name`, and `Date`, plus `Inventory Present`, `Price`, or both. Use plain USD amounts such as `0` or `12.50` in `Price`. Leave a check blank when it was absent. Each record must supply at least one valid check, and an invalid supplied value rejects the entire record.
+
 In the quoted task argument, escape commas in the path as `\,`. The task reports skipped records by reason, numbering CSV records starting with the header as record 1. Invalid headers or malformed CSV cause the task to exit with an error. A parsing error reports the results of batches committed by that run.
 
 Retry an interrupted import with the same unchanged file. A replay of a completed file creates zero events. See the [import notes](NOTES.md#tracking-event-imports) for how to submit corrections after a partial import.
