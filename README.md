@@ -33,6 +33,8 @@ bin/dev --docker
 
 Open [http://localhost:3000](http://localhost:3000). Rails prepares and seeds the development database on the first boot. Edit files in your checkout and refresh the page to see changes.
 
+To browse the development database with a local PostgreSQL client, connect to `127.0.0.1` on port `5433`. Use `retail_test_project_development` as the database and `retail` for both the username and password.
+
 If you change the Gemfile, update the lockfile and rebuild the development image.
 
 ```bash
@@ -40,7 +42,16 @@ docker compose run --rm --no-deps -e BUNDLE_FROZEN=false web bundle lock
 bin/dev --docker
 ```
 
-To import the tracking events, run `docker compose exec web bin/rails tracking_events:import`. Run the Rails test suite with `docker compose exec web bin/rails test`.
+To import the tracking events, run:
+
+```bash
+docker compose exec web bin/rails tracking_events:import
+```
+
+Run the Rails test suite with:
+```bash
+docker compose exec web bin/rails test
+```
 
 Run `docker compose down` to stop the stack. PostgreSQL data persists in a Docker volume.
 
