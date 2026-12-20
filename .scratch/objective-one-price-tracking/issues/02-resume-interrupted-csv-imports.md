@@ -4,10 +4,12 @@
 
 **Blocked by:** 01: Validate inventory CSV imports and report rejected rows
 
-**Status:** ready-for-agent
+**Status:** in-review
 
-- [ ] Load store and product lookups once per run and bulk insert in batches, starting with 1,000 CSV records per batch.
-- [ ] Keep one database-enforced progress record per file fingerprint. Lock and check it before each batch, and commit inserted Tracking Events and the source record checkpoint together. The checkpoint advances past rejected records as well as accepted ones.
-- [ ] An unchanged replay adds zero Tracking Events. An interrupted run followed by a retry produces the same records as a clean run. Two simultaneous runs of the same file commit each batch once.
-- [ ] Identical records on distinct source lines each create their own Tracking Event.
-- [ ] Document when the retry guarantee applies, the assumption that the file stays unchanged during a run, and how to submit corrections or unprocessed records after a partial import.
+**Pull request:** [#5 · Resume interrupted tracking event CSV imports](https://github.com/frankhock/retail-test-project/pull/5)
+
+- [x] Load store and product lookups once per run and bulk insert in batches, starting with 1,000 CSV records per batch.
+- [x] Keep one database-enforced progress record per file fingerprint. Lock and check it before each batch, and commit inserted Tracking Events and the source record checkpoint together. The checkpoint advances past rejected records as well as accepted ones.
+- [x] An unchanged replay adds zero Tracking Events. An interrupted run followed by a retry produces the same records as a clean run. Two simultaneous runs of the same file commit each batch once.
+- [x] Identical records on distinct source lines each create their own Tracking Event.
+- [x] Document when the retry guarantee applies, the assumption that the file stays unchanged during a run, and how to submit corrections or unprocessed records after a partial import.

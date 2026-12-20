@@ -1,4 +1,5 @@
 require "test_helper"
+require "digest/sha2"
 require "rake"
 require "tempfile"
 require "tmpdir"
@@ -28,6 +29,65 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
       assert_select "td", text: "2025-01-02 00:00"
       assert_select "td", text: "No"
       assert_select "td", text: @store.address
+    end
+  end
+
+  test "an unchanged file imports once and preserves identical records on distinct lines" do
+    contents = <<~CSV
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail Mix,2025-01-02,False
+      10 Market Street,Trail Mix,2025-01-02,False
+    CSV
+
+    with_csv(contents) do |path|
+      assert_difference("TrackingEvent.count", 2) do
+        TrackingEvents::CsvImporter.new(path).call
+      end
+    end
+
+    with_csv(contents) do |copied_path|
+      assert_no_difference("TrackingEvent.count") do
+        report = TrackingEvents::CsvImporter.new(copied_path).call
+        assert_equal 0, report.processed_count
+      end
+    end
+  end
+
+  test "retry rolls back an interrupted batch and skips committed rejections" do
+    contents = csv_with_one_full_batch +
+      "New Market Street,Trail Mix,2025-01-04,True\n" * 1_000 +
+      "10 Market Street,Trail Mix,2025-01-05,False\n"
+
+    with_csv(contents.gsub("\n", "\r\n")) do |path|
+      TrackingEvents::CsvImporter.new(path).call
+    end
+    clean_events = @product.tracking_events.order(:event_time).pluck(:event_time, :inventory_present)
+    assert_equal 2, clean_events.size
+    TrackingEvent.where(product: @product).delete_all
+
+    with_csv(contents) do |path|
+      connection = TrackingEventImport.lease_connection
+      constraint = "interrupt_tracking_event_import"
+      fingerprint = connection.quote(Digest::SHA256.file(path).hexdigest)
+      connection.add_check_constraint(
+        :tracking_event_imports, "fingerprint <> #{fingerprint} OR last_record_number <= 2001", name: constraint
+      )
+      begin
+        assert_difference("TrackingEvent.count", 1) do
+          error = assert_raises(ActiveRecord::StatementInvalid) { TrackingEvents::CsvImporter.new(path).call }
+          assert_match constraint, error.message
+        end
+      ensure
+        connection.remove_check_constraint(:tracking_event_imports, name: constraint)
+      end
+
+      Store.create!(address: "New Market Street")
+
+      assert_difference("TrackingEvent.count", 1) do
+        report = TrackingEvents::CsvImporter.new(path).call
+        assert_equal 1, report.processed_count
+      end
+      assert_equal clean_events, @product.tracking_events.order(:event_time).pluck(:event_time, :inventory_present)
     end
   end
 
@@ -170,29 +230,33 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "a malformed CSV reports earlier inserts and rejections before failing" do
+  test "a malformed CSV reports only committed batches before failing" do
     task = import_task
+    contents = csv_with_one_full_batch +
+      "10 Market Street,Trail Mix,2025-01-04,True\n" +
+      "10 Market Street,Trail Mix,2025-01-05,\"True\n"
 
-    with_csv(<<~CSV) do |path|
-      Address,Product Name,Date,Inventory Present
-      10 Market Street,Trail Mix,2025-01-02,True
-      10 Market Street,Trail Mix,2025-01-03,invalid
-      10 Market Street,Trail Mix,2025-01-04,"True
-    CSV
+    with_csv(contents) do |path|
       assert_difference("TrackingEvent.count", 1) do
         _, errors = capture_io do
           error = assert_raises(SystemExit) { task.invoke(path) }
           assert_equal 1, error.status
         end
 
-        assert_includes errors, "Rows processed=2 created=1 rejected=1"
-        assert_includes errors, "invalid inventory value: 1 (source records: 3)"
+        assert_includes errors, "Rows processed=1000 created=1 rejected=999"
+        assert_includes errors, "invalid inventory value: 999 (source records: 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)"
         assert_match(/unclosed quoted field/i, errors)
       end
     end
   end
 
   private
+
+  def csv_with_one_full_batch
+    "Address,Product Name,Date,Inventory Present\n" +
+      "10 Market Street,Trail Mix,2025-01-02,True\n" +
+      "10 Market Street,Trail Mix,2025-01-03,invalid\n" * 999
+  end
 
   def import_task
     name = "tracking_events:import"

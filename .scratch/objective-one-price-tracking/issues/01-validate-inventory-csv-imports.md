@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** in-review
+**Status:** complete
 
 **Pull request:** [#4 · Validate inventory CSV imports](https://github.com/frankhock/retail-test-project/pull/4)
 
