@@ -28,3 +28,9 @@
 .pagy.series-nav [aria-current="page"] {
   font-weight: bold;
 }
+
+.detail-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}

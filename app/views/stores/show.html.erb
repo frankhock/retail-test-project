@@ -54,9 +54,9 @@
 </table>
 <%== @price_pagy.series_nav(aria_label: "Price check pages", fragment: "price-checks") if @price_pagy.last > 1 %>
 
-<nav>
-  <%= link_to "Back to Stores", stores_path %> |
-  <%= link_to "Products", products_path %> |
+<nav class="detail-navigation" aria-label="Related pages">
+  <%= link_to "Back to Stores", stores_path %>
+  <%= link_to "Products", products_path %>
   <%= link_to "Brands", brands_path %>
 </nav>
 
