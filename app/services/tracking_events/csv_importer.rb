@@ -2,7 +2,7 @@ require "csv"
 
 module TrackingEvents
   class CsvImporter
-    class InvalidHeaders < StandardError; end
+    class InvalidCsv < StandardError; end
 
     REQUIRED_HEADERS = ["Address", "Product Name", "Date", "Inventory Present"].freeze
     INVENTORY_VALUES = {
@@ -56,6 +56,9 @@ module TrackingEvents
       report = Report.new(row_count, created_count, rejections)
       Rails.logger.info { "[TrackingEvents::CsvImporter] #{report}" }
       report
+    rescue CSV::MalformedCSVError => error
+      report = Report.new(row_count, created_count, rejections)
+      raise InvalidCsv, "Malformed CSV: #{error.message}\n#{report}"
     end
 
     private
@@ -71,11 +74,12 @@ module TrackingEvents
       errors << "missing #{missing.inspect}" if missing.any?
       errors << "duplicate #{duplicates.inspect}" if duplicates.any?
       errors << "unrecognized #{unrecognized.inspect}" if unrecognized.any?
-      raise InvalidHeaders, "Invalid CSV headers (#{errors.join(', ')})" if errors.any?
+      raise InvalidCsv, "Invalid CSV headers (#{errors.join(', ')})" if errors.any?
     end
 
     def tracking_event_attributes(headers, fields)
       return nil, "wrong column count" unless fields.size == headers.size
+      return nil, "null byte in field" if fields.any? { |field| field&.include?("\0") }
 
       row = headers.zip(fields).to_h
       event_time = parse_date(row["Date"])
@@ -89,15 +93,21 @@ module TrackingEvents
       return nil, "missing store address" if address.blank?
       return nil, "missing product name" if product_name.blank?
 
-      stores = Store.where(address: address).limit(2).to_a
-      return nil, "unknown store" if stores.empty?
-      return nil, "ambiguous store" if stores.size > 1
+      store, reason = find_catalog_record(Store.where(address: address), "store")
+      return nil, reason if reason
 
-      products = Product.where(name: product_name).limit(2).to_a
-      return nil, "unknown product" if products.empty?
-      return nil, "ambiguous product" if products.size > 1
+      product, reason = find_catalog_record(Product.where(name: product_name), "product")
+      return nil, reason if reason
 
-      { store: stores.first, product: products.first, event_time: event_time, inventory_present: inventory_present }
+      [ { store: store, product: product, event_time: event_time, inventory_present: inventory_present }, nil ]
+    end
+
+    def find_catalog_record(scope, label)
+      [ scope.sole, nil ]
+    rescue ActiveRecord::RecordNotFound
+      [ nil, "unknown #{label}" ]
+    rescue ActiveRecord::SoleRecordExceeded
+      [ nil, "ambiguous #{label}" ]
     end
 
     def parse_date(value)

@@ -41,7 +41,7 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
     invalid_headers.each do |headers, diagnostic|
       with_csv("#{headers}\n10 Market Street,Trail Mix,2025-01-02,True\n") do |path|
         assert_no_difference("TrackingEvent.count") do
-          error = assert_raises(TrackingEvents::CsvImporter::InvalidHeaders) do
+          error = assert_raises(TrackingEvents::CsvImporter::InvalidCsv) do
             TrackingEvents::CsvImporter.new(path).call
           end
           assert_match diagnostic, error.message
@@ -126,6 +126,43 @@ class InventoryCsvImportTest < ActionDispatch::IntegrationTest
 
           assert_match diagnostic, errors
         end
+      end
+    end
+  end
+
+  test "a null byte in a catalog value rejects the record and later records still import" do
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail\0 Mix,2025-01-02,True
+      10 Market Street,Trail Mix,2025-01-03,True
+    CSV
+      assert_difference("TrackingEvent.count", 1) do
+        report = TrackingEvents::CsvImporter.new(path).call.to_s
+
+        assert_includes report, "null byte in field: 1 (source records: 2)"
+        assert_includes report, "Rows processed=2 created=1 rejected=1"
+      end
+    end
+  end
+
+  test "a malformed CSV reports earlier inserts and rejections before failing" do
+    task = import_task
+
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail Mix,2025-01-02,True
+      10 Market Street,Trail Mix,2025-01-03,invalid
+      10 Market Street,Trail Mix,2025-01-04,"True
+    CSV
+      assert_difference("TrackingEvent.count", 1) do
+        _, errors = capture_io do
+          error = assert_raises(SystemExit) { task.invoke(path) }
+          assert_equal 1, error.status
+        end
+
+        assert_includes errors, "Rows processed=2 created=1 rejected=1"
+        assert_includes errors, "invalid inventory value: 1 (source records: 3)"
+        assert_match(/unclosed quoted field/i, errors)
       end
     end
   end

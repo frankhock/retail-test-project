@@ -54,7 +54,7 @@ To import another CSV, pass a path visible to the `web` container.
 docker compose exec web bin/rails 'tracking_events:import[path/to/checks.csv]'
 ```
 
-The task reports skipped records by reason. The report numbers CSV records starting with the header as record 1. Invalid headers or malformed CSV cause the task to exit with an error.
+In the quoted task argument, escape commas in the path as `\,`. The task reports skipped records by reason, numbering CSV records starting with the header as record 1. Invalid headers or malformed CSV cause the task to exit with an error. If parsing fails after some records have been imported, the error includes the results so far.
 
 Run the Rails test suite with:
 ```bash
