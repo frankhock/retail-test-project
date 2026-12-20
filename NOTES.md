@@ -6,7 +6,7 @@
 
 All one million data rows match seeded stores and products. They contain 942,449 distinct address, product name, and date combinations. Of those, 55,308 occur more than once and 18,062 contain both in-stock and out-of-stock checks. The file provides no times within a date to order these checks.
 
-## Objective one plan
+## Objective one design
 
 - Store one `TrackingEvent` per accepted CSV record. A combined record appears in both histories. Use `inventory_checks` for existing stock histories and counts and `price_checks` for price history. Each scope tests whether its value is present, including `false` and `0` respectively. Require at least one check per event and a nonnegative price when present in PostgreSQL. Check for legacy rows with neither value before validating the new constraint. See [tracking event storage](docs/adr/0001-store-checks-on-tracking-events.md).
 - Keep `tracking_events:import` pointed at the bundled CSV by default and accept an optional path, for example `bin/rails 'tracking_events:import[path/to/checks.csv]'`.
@@ -25,6 +25,18 @@ The importer loads the store and product lookups once and streams the CSV in bat
 Keep the input unchanged throughout the run, including while the importer fingerprints it. An unchanged retry scans past the checkpoint and starts writing at the first uncommitted batch. A retry produces the same events as a clean run when store and product matches stay the same across attempts. Each attempt loads the current catalog, and the outcomes of committed records are final. A completed file returns after fingerprinting, even when supplied under another path.
 
 To replace a partial import, read `last_record_number` in `tracking_event_imports` for the original file's SHA-256 hex digest. Record 1 is the header. Put the header, corrected rejected records, and any records after the checkpoint into a new CSV and finish the import with that file. Once the replacement is imported, reusing the original can duplicate the records after its checkpoint. Editing the full file also changes its fingerprint and imports every accepted record again.
+
+### Reset tracking events in Docker development
+
+To start both CSV imports over, back up any tracking data you want to keep, then clear the events and their import checkpoints together. The seeded stores, products, and brands stay available for matching.
+
+```bash
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U retail \
+  -d retail_test_project_development \
+  -c 'TRUNCATE TABLE public.tracking_event_imports, public.tracking_events RESTART IDENTITY;'
+```
+
+Run the bundled inventory and sample price imports using the [Compose import commands](README.md#local-development-with-docker-compose). On a fresh seed, these files produce 1,000,006 tracking events and two completed import checkpoints.
 
 ## Objective one verification
 
