@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2025_12_05_020718) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_220145) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -32,6 +32,13 @@ ActiveRecord::Schema[8.1].define(version: 2025_12_05_020718) do
     t.string "address"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+  end
+
+  create_table "tracking_event_imports", force: :cascade do |t|
+    t.string "fingerprint", null: false
+    t.bigint "last_record_number", default: 1, null: false
+    t.boolean "completed", default: false, null: false
+    t.index ["fingerprint"], name: "index_tracking_event_imports_on_fingerprint", unique: true
   end
 
   create_table "tracking_events", force: :cascade do |t|

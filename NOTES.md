@@ -18,11 +18,13 @@ All one million data rows match seeded stores and products. They contain 942,449
 
 ## Tracking event imports
 
-Preserve distinct accepted CSV records, including records with identical values for the same store, product, and calendar date. Treat the file fingerprint and CSV record number together as the source identity when retrying an unchanged file. This guarantee starts with imports made by the revised importer. Use a freshly seeded database to verify a full bundled import and replay.
+The importer creates one Tracking Event per accepted CSV record, including records with identical values. The SHA-256 digest of the file bytes and the CSV record number identify each source record. Retry protection applies to imports made by this version in the same database. Use a freshly seeded database to verify a full bundled import and replay.
 
-Stream the CSV, load store and product lookups once, and report missing or ambiguous matches as row validation errors. Bulk insert in batches, starting with 1,000 CSV records per batch. Enforce one progress record per file fingerprint in the database. Lock and check the current progress before writing each batch so two runs of the same file cannot both commit it. Commit the events and progress in the same transaction. A checkpoint finalizes accepted and rejected records through that position.
+The importer loads the store and product lookups once and streams the CSV in batches of 1,000 source records. Each batch locks the file's progress row in PostgreSQL and commits the events and checkpoint together. The checkpoint covers accepted and rejected records, including batches where every record was rejected. Reports count only records committed by the current run. A malformed CSV leaves earlier batches committed and discards the unfinished batch.
 
-Assume the input file stays unchanged during a run. On retry, stream forward to the checkpoint and resume writing at the first uncommitted batch. A completed file can return as soon as its fingerprint is recognized. After a partial import, put corrections and any unprocessed records into a new CSV. A full edited copy has a new fingerprint and imports as a separate file.
+Keep the input unchanged throughout the run, including while the importer fingerprints it. An unchanged retry scans past the checkpoint and starts writing at the first uncommitted batch. A completed file returns after fingerprinting, even when supplied under another path.
+
+To replace a partial import, read `last_record_number` in `tracking_event_imports` for the original file's SHA-256 hex digest. Record 1 is the header. Put the header, corrected rejected records, and any records after the checkpoint into a new CSV and finish the import with that file. Once the replacement is imported, reusing the original can duplicate the records after its checkpoint. Editing the full file also changes its fingerprint and imports every accepted record again.
 
 ## Objective one verification
 

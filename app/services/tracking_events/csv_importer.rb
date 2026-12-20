@@ -1,4 +1,5 @@
 require "csv"
+require "digest/sha2"
 
 module TrackingEvents
   class CsvImporter
@@ -9,6 +10,7 @@ module TrackingEvents
       "true" => true, "t" => true, "1" => true,
       "false" => false, "f" => false, "0" => false
     }.freeze
+    BATCH_SIZE = 1_000
     REJECTION_SAMPLE_LIMIT = 10
 
     Report = Data.define(:processed_count, :created_count, :rejections) do
@@ -29,39 +31,64 @@ module TrackingEvents
     end
 
     def call
-      row_count = 0
+      report = import
+      Rails.logger.info { "[TrackingEvents::CsvImporter] #{report}" }
+      report
+    end
+
+    private
+
+    def import
+      processed_count = 0
       created_count = 0
       rejections = Hash.new { |tallies, reason| tallies[reason] = { count: 0, records: [] } }
+      fingerprint = Digest::SHA256.file(@path).hexdigest
+      progress = TrackingEventImport.find_by(fingerprint: fingerprint)
+      return Report.new(0, 0, rejections) if progress&.completed?
 
       CSV.open(@path, "r:bom|utf-8") do |csv|
         headers = csv.shift || []
         validate_headers!(headers)
 
-        csv.each.with_index(2) do |fields, record_number|
-          row_count += 1
-          attributes, reason = tracking_event_attributes(headers, fields)
+        progress ||= TrackingEventImport.create_or_find_by!(fingerprint: fingerprint)
+        next if progress.completed?
 
-          if reason
-            rejection = rejections[reason]
-            rejection[:count] += 1
-            rejection[:records] << record_number if rejection[:records].size < REJECTION_SAMPLE_LIMIT
-            next
+        stores = catalog_lookup(Store, :address)
+        products = catalog_lookup(Product, :name)
+        committed_record_number = progress.last_record_number
+        remaining = csv.each.with_index(2).lazy.drop_while { |_, number| number <= committed_record_number }
+
+        remaining.each_slice(BATCH_SIZE) do |records|
+          last_record_number = records.last.last
+
+          progress.with_lock(requires_new: true) do
+            next if last_record_number <= progress.last_record_number
+
+            events = records.filter_map do |fields, record_number|
+              attributes, reason = tracking_event_attributes(headers, fields, stores, products)
+              if reason
+                rejection = rejections[reason]
+                rejection[:count] += 1
+                rejection[:records] << record_number if rejection[:records].size < REJECTION_SAMPLE_LIMIT
+              end
+              attributes
+            end
+
+            TrackingEvent.insert_all!(events, returning: false) if events.any?
+            progress.update!(last_record_number: last_record_number)
+            processed_count += records.size
+            created_count += events.size
           end
-
-          TrackingEvent.create!(attributes)
-          created_count += 1
         end
+
+        progress.update!(completed: true)
       end
 
-      report = Report.new(row_count, created_count, rejections)
-      Rails.logger.info { "[TrackingEvents::CsvImporter] #{report}" }
-      report
+      Report.new(processed_count, created_count, rejections)
     rescue CSV::MalformedCSVError => error
-      report = Report.new(row_count, created_count, rejections)
+      report = Report.new(processed_count, created_count, rejections)
       raise InvalidCsv, "Malformed CSV: #{error.message}\n#{report}"
     end
-
-    private
 
     def validate_headers!(headers)
       named_headers = headers.reject(&:blank?)
@@ -77,7 +104,7 @@ module TrackingEvents
       raise InvalidCsv, "Invalid CSV headers (#{errors.join(', ')})" if errors.any?
     end
 
-    def tracking_event_attributes(headers, fields)
+    def tracking_event_attributes(headers, fields, stores, products)
       return nil, "wrong column count" unless fields.size == headers.size
       return nil, "null byte in field" if fields.any? { |field| field&.include?("\0") }
 
@@ -93,21 +120,26 @@ module TrackingEvents
       return nil, "missing store address" if address.blank?
       return nil, "missing product name" if product_name.blank?
 
-      store, reason = find_catalog_record(Store.where(address: address), "store")
+      store_id, reason = catalog_id(stores, address, "store")
       return nil, reason if reason
 
-      product, reason = find_catalog_record(Product.where(name: product_name), "product")
+      product_id, reason = catalog_id(products, product_name, "product")
       return nil, reason if reason
 
-      [ { store: store, product: product, event_time: event_time, inventory_present: inventory_present }, nil ]
+      [ { store_id: store_id, product_id: product_id, event_time: event_time, inventory_present: inventory_present }, nil ]
     end
 
-    def find_catalog_record(scope, label)
-      [ scope.sole, nil ]
-    rescue ActiveRecord::RecordNotFound
-      [ nil, "unknown #{label}" ]
-    rescue ActiveRecord::SoleRecordExceeded
-      [ nil, "ambiguous #{label}" ]
+    def catalog_lookup(model, field)
+      model.pluck(field, :id).each_with_object({}) do |(value, id), lookup|
+        lookup[value] = lookup.key?(value) ? nil : id
+      end
+    end
+
+    def catalog_id(lookup, value, label)
+      return nil, "unknown #{label}" unless lookup.key?(value)
+
+      id = lookup[value]
+      id ? [ id, nil ] : [ nil, "ambiguous #{label}" ]
     end
 
     def parse_date(value)

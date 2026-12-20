@@ -1,0 +1,2 @@
+class TrackingEventImport < ApplicationRecord
+end
