@@ -8,9 +8,11 @@ class TrackingEventHistoriesTest < ActionDispatch::IntegrationTest
     @product = Product.create!(name: "Trail Mix", brand: brand)
     @store = Store.create!(address: "10 Market Street")
 
-    create_check(Time.utc(2025, 1, 3), true, 999)
-    create_check(Time.utc(2025, 1, 2), false, 1)
-    49.times { create_check(Time.utc(2025, 1, 2), true, 250) }
+    create_tracking_event(event_time: Time.utc(2025, 1, 3), inventory_present: true, price_cents: 999)
+    create_tracking_event(event_time: Time.utc(2025, 1, 2), inventory_present: false, price_cents: 1)
+    49.times do
+      create_tracking_event(event_time: Time.utc(2025, 1, 2), inventory_present: true, price_cents: 250)
+    end
   end
 
   test "product inventory and price histories paginate independently" do
@@ -21,9 +23,21 @@ class TrackingEventHistoriesTest < ActionDispatch::IntegrationTest
     assert_independent_histories(store_path(@store))
   end
 
+  test "a stale page still shows a history that now fits on one page" do
+    other_store = Store.create!(address: "20 Market Street")
+    TrackingEvent.create!(product: @product, store: other_store, event_time: Time.utc(2025, 1, 4), price_cents: 300)
+
+    get store_path(other_store), params: { price_page: 2 }
+
+    assert_response :success
+    assert_select "#price-checks tbody tr", count: 1 do
+      assert_select "td", text: "$3.00"
+    end
+  end
+
   private
 
-  def create_check(event_time, inventory_present, price_cents)
+  def create_tracking_event(event_time:, inventory_present:, price_cents:)
     TrackingEvent.create!(product: @product, store: @store, event_time: event_time,
       inventory_present: inventory_present, price_cents: price_cents)
   end
