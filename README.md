@@ -124,6 +124,14 @@ Currently, the system only tracks if inventory is present via `TrackingEvent`. W
 
 Build an alert system that creates an alert to the brand if a store has two "no inventory" events in a row for the same product based on event_time. There doesn't need to be a big UI for this—just a basic index and show page like the rest of the app.
 
+#### Implementation plan
+
+1. **Define the sequence.** Group timed inventory checks by store, product, and `event_time`. A timestamp counts as out of stock when every inventory check at that time says so. Any in-stock check breaks the streak. Skip price-only and undated checks. Create one alert at the second timestamp of each streak. See the [objective two assumptions](NOTES.md#objective-two-assumptions).
+2. **Store and reconcile alerts.** Save the store, product, and two triggering timestamps. Enforce uniqueness by store, product, and the second timestamp, and use the product's brand as the recipient. Use a set-based PostgreSQL query to group checks and find streaks in event-time order. Insert new alerts, update their evidence when needed, and remove alerts whose triggers no longer qualify. Preserve the IDs of alerts that still qualify.
+3. **Refresh at import completion.** Refresh once when a CSV with an `Inventory Present` column finishes. Commit the refresh and the completed checkpoint together so an unchanged retry can recover from a refresh failure. Serialize refreshes and use the same operation for an `inventory_alerts:refresh` task to backfill existing data. Include alerts in the documented development reset. See the [alert refresh decision](docs/adr/0002-reconcile-inventory-alerts-at-import-completion.md).
+4. **Add read-only pages.** Add a paginated `/alerts` index and `/alerts/:id` details, with a link from each brand's page to its filtered index. Show the brand, store, product, and triggering observations.
+5. **Verify behavior and cost.** Use a small CSV to check ties, price-only checks, streak resets, late corrections, and import retries. Verify brand filtering and alert details. Run the bundled million-row import to check the alert count and measure the cost of the refresh.
+
 ### Third Objective: Performance Improvements
 
 Improve the app's overall performance. This can be done as you work on the first and second objectives or after completing them.
