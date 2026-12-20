@@ -55,30 +55,16 @@ module TrackingEvents
 
         store_ids_by_address = catalog_lookup(Store, :address)
         product_ids_by_name = catalog_lookup(Product, :name)
-        committed_record_number = progress.last_record_number
-        remaining = csv.each.with_index(2).lazy.drop_while { |_, number| number <= committed_record_number }
 
-        remaining.each_slice(BATCH_SIZE) do |records|
-          progress.with_lock(requires_new: true) do
-            records = records.drop_while { |_, number| number <= progress.last_record_number }
-            next if records.empty?
-
-            events = records.filter_map do |fields, record_number|
-              attributes, reason = tracking_event_attributes(headers, fields, store_ids_by_address, product_ids_by_name)
-              if reason
-                rejection = rejections[reason]
-                rejection[:count] += 1
-                rejection[:records] << record_number if rejection[:records].size < REJECTION_SAMPLE_LIMIT
-              end
-              attributes
-            end
-
-            TrackingEvent.insert_all!(events, returning: false) if events.any?
-            _, last_record_number = records.last
-            progress.update!(last_record_number: last_record_number)
-            processed_count += records.size
-            created_count += events.size
+        batches_after_checkpoint(csv, progress.last_record_number).each do |records|
+          committed_count, inserted_count = commit_batch(progress, records) do |fields, record_number|
+            attributes, reason = parse_record(headers, fields, store_ids_by_address, product_ids_by_name)
+            record_rejection(rejections, reason, record_number) if reason
+            attributes
           end
+
+          processed_count += committed_count
+          created_count += inserted_count
         end
 
         progress.update!(completed: true)
@@ -88,6 +74,31 @@ module TrackingEvents
     rescue CSV::MalformedCSVError => error
       report = Report.new(processed_count, created_count, rejections)
       raise InvalidCsv, "Malformed CSV: #{error.message}\n#{report}"
+    end
+
+    def batches_after_checkpoint(csv, checkpoint)
+      remaining = csv.each.with_index(2).lazy.drop_while { |_, record_number| record_number <= checkpoint }
+      remaining.each_slice(BATCH_SIZE)
+    end
+
+    def commit_batch(progress, records, &event_attributes)
+      progress.with_lock(requires_new: true) do
+        pending_records = records.drop_while { |_, record_number| record_number <= progress.last_record_number }
+        next [0, 0] if pending_records.empty?
+
+        events = pending_records.filter_map(&event_attributes)
+        TrackingEvent.insert_all!(events, returning: false) if events.any?
+        _, last_record_number = pending_records.last
+        progress.update!(last_record_number: last_record_number)
+
+        [pending_records.size, events.size]
+      end
+    end
+
+    def record_rejection(rejections, reason, record_number)
+      rejection = rejections[reason]
+      rejection[:count] += 1
+      rejection[:records] << record_number if rejection[:records].size < REJECTION_SAMPLE_LIMIT
     end
 
     def validate_headers!(headers)
@@ -104,7 +115,7 @@ module TrackingEvents
       raise InvalidCsv, "Invalid CSV headers (#{errors.join(', ')})" if errors.any?
     end
 
-    def tracking_event_attributes(headers, fields, store_ids_by_address, product_ids_by_name)
+    def parse_record(headers, fields, store_ids_by_address, product_ids_by_name)
       return nil, "wrong column count" unless fields.size == headers.size
       return nil, "null byte in field" if fields.any? { |field| field&.include?("\0") }
 
