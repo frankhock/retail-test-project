@@ -23,7 +23,32 @@ There is no single "correct" solution — but there are many poor ones. We want 
 
 This app is a standard Rails 8.1 / Ruby 4.0 project backed by PostgreSQL.
 
-### Prerequisites
+### Local development with Docker Compose
+
+With Docker running, start the development stack from the project root. The command waits for Rails and PostgreSQL to be ready.
+
+```bash
+bin/dev --docker
+```
+
+Open [http://localhost:3000](http://localhost:3000). Rails prepares and seeds the development database on the first boot. Edit files in your checkout and refresh the page to see changes.
+
+If you change the Gemfile, update the lockfile and rebuild the development image.
+
+```bash
+docker compose run --rm --no-deps -e BUNDLE_FROZEN=false web bundle lock
+bin/dev --docker
+```
+
+To import the tracking events, run `docker compose exec web bin/rails tracking_events:import`. Run the Rails test suite with `docker compose exec web bin/rails test`.
+
+Run `docker compose down` to stop the stack. PostgreSQL data persists in a Docker volume.
+
+The Dockerfile also builds a production image with `docker build -t retail-test-project .`.
+
+### Local installation
+
+#### Prerequisites
 
 - **Ruby**: `4.0.9`
 - **Rails**: `~> 8.1.4`
@@ -31,7 +56,7 @@ This app is a standard Rails 8.1 / Ruby 4.0 project backed by PostgreSQL.
 
 You can use **rbenv**, **rvm**, or **asdf** to install the correct Ruby version.
 
-#### Installing Ruby with rbenv
+##### Installing Ruby with rbenv
 ```bash
 # Install Ruby 4.0.9
 rbenv install 4.0.9
@@ -40,7 +65,7 @@ rbenv install 4.0.9
 rbenv local 4.0.9
 ```
 
-### Installation
+#### Installation
 ```bash
 # Install dependencies
 bundle install
@@ -51,7 +76,9 @@ bin/rails db:migrate
 bin/rails db:seed
 ```
 
-### Importing Tracking Events
+Start the local Rails server with `bin/dev`.
+
+#### Importing Tracking Events
 
 To import the million-row CSV file:
 ```bash
