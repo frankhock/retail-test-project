@@ -18,14 +18,14 @@ module InventoryAlerts
               SELECT store_id, product_id, event_time, out_of_stock,
                 lag(event_time) OVER history AS previous_time,
                 lag(out_of_stock) OVER history AS previous_out_of_stock,
-                lag(out_of_stock, 2, false) OVER history AS earlier_out_of_stock
+                lag(out_of_stock, 2, false) OVER history AS two_observations_back_out_of_stock
               FROM observations
               WINDOW history AS (PARTITION BY store_id, product_id ORDER BY event_time)
             ),
             triggers AS (
               SELECT store_id, product_id, previous_time AS first_event_time, event_time AS second_event_time
               FROM sequenced
-              WHERE out_of_stock AND previous_out_of_stock AND NOT earlier_out_of_stock
+              WHERE out_of_stock AND previous_out_of_stock AND NOT two_observations_back_out_of_stock
             ),
             saved AS (
               INSERT INTO inventory_alerts (
