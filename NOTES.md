@@ -6,9 +6,9 @@ I kept one `TrackingEvent` per accepted CSV record. Either check can stand alone
 
 ## Inventory alerts
 
-The bundled CSV records checks by date, so the order of same-day readings is unknown. In 18,062 cases, the same store and product had both in-stock and out-of-stock checks on the same date. I group dated inventory checks by store, product, and timestamp, then treat each group as one observation. Any in-stock check in the group breaks the streak. The second consecutive out-of-stock observation creates one in-app alert for the product’s brand, even if the observations are days apart.
+The bundled CSV records checks by date, so the order of same-day readings is unknown. In 18,062 cases, the same store and product had both in-stock and out-of-stock checks on the same date. I grouped dated inventory checks by store, product, and timestamp and treated each group as one observation. Any in-stock check in the group breaks the streak. The second consecutive out-of-stock observation creates one in-app alert for the product’s brand, even if the observations are days apart.
 
-My understanding is that the company pays people to film store aisles. I assumed those recordings happen at most once per store per day. I’d confirm that cadence and whether multiple readings can come from the same video. If the upstream pipeline included capture timestamps in the CSV, the importer could order same-day readings by when they were taken.
+My understanding is that the company pays people to film store aisles. I assumed at most one recording per store per day. I’d confirm that cadence and whether multiple readings can come from the same video. If the upstream pipeline included capture timestamps in the CSV, the importer could order same-day readings by when they were taken.
 
 Each inventory import ends with an alert refresh. Refreshes run one at a time and use all inventory history committed when reconciliation starts, including batches from imports still running. If a late check invalidates a trigger, the refresh removes its alert. Alerts whose triggers still qualify keep their IDs even after stock recovers. See the [alert refresh decision](docs/adr/0002-reconcile-inventory-alerts-at-import-completion.md).
 
