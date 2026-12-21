@@ -126,20 +126,15 @@ class InventoryAlertsTest < ActionDispatch::IntegrationTest
   end
 
   test "the index paginates alerts newest first" do
-    observations = 153.times.map do |offset|
-      { product_id: @product.id, store_id: @store.id, event_time: Time.utc(2025, 1, 1) + offset.days,
-        inventory_present: offset % 3 == 2 }
-    end
-    TrackingEvent.insert_all!(observations)
-
+    record_checks_for_51_alerts
     refresh_alerts
     get "/alerts"
 
     assert_response :success
     assert_select "tbody tr", count: 50
     assert_select "tbody tr:first-child time", text: "2025-06-01 00:00:00"
-    next_link = assert_select %(nav[aria-label="Inventory alert pages"] a[aria-label="Next"]), count: 1
-    get next_link.first["href"]
+    follow_next_alert_page
+
     assert_response :success
     assert_select "tbody tr", count: 1 do
       assert_select "time", text: "2025-01-02 00:00:00"
@@ -147,11 +142,7 @@ class InventoryAlertsTest < ActionDispatch::IntegrationTest
   end
 
   test "the brand filter persists to the next page and alerts open their details" do
-    observations = 153.times.map do |offset|
-      { product_id: @product.id, store_id: @store.id, event_time: Time.utc(2025, 1, 1) + offset.days,
-        inventory_present: offset % 3 == 2 }
-    end
-    TrackingEvent.insert_all!(observations)
+    record_checks_for_51_alerts
     other_brand = Brand.create!(name: "Other Brand")
     other_product = Product.create!(name: "Oat Bars", brand: other_brand)
     [2, 3].each { |day| record_check(day, inventory_present: false, product: other_product) }
@@ -160,8 +151,7 @@ class InventoryAlertsTest < ActionDispatch::IntegrationTest
     get alerts_path(brand_id: @brand.id)
     assert_response :success
     assert_select "tbody tr", count: 50
-    next_link = assert_select %(nav[aria-label="Inventory alert pages"] a[aria-label="Next"]), count: 1
-    get next_link.first["href"]
+    follow_next_alert_page
 
     assert_response :success
     assert_select "tbody tr", count: 1
@@ -197,6 +187,19 @@ class InventoryAlertsTest < ActionDispatch::IntegrationTest
   def record_check(day, inventory_present: nil, price_cents: nil, store: @store, product: @product)
     TrackingEvent.create!(product:, store:, event_time: day && Time.utc(2025, 1, day),
       inventory_present:, price_cents:)
+  end
+
+  def record_checks_for_51_alerts
+    observations = 153.times.map do |offset|
+      { product_id: @product.id, store_id: @store.id, event_time: Time.utc(2025, 1, 1) + offset.days,
+        inventory_present: offset % 3 == 2 }
+    end
+    TrackingEvent.insert_all!(observations)
+  end
+
+  def follow_next_alert_page
+    next_link = assert_select %(nav[aria-label="Inventory alert pages"] a[aria-label="Next"]), count: 1
+    get next_link.first["href"]
   end
 
   def refresh_alerts
