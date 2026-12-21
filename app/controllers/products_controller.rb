@@ -1,6 +1,7 @@
 class ProductsController < ApplicationController
   def index
-    @products = Product.all
+    @products = Product.includes(:brand).load
+    @inventory_check_counts = TrackingEvent.inventory_checks.group(:product_id).count
   end
 
   def show

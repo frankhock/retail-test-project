@@ -12,7 +12,7 @@
     <% @stores.each do |store| %>
       <tr>
         <td><%= store.address %></td>
-        <td><%= store.tracking_events.inventory_checks.size %></td>
+        <td><%= @inventory_check_counts.fetch(store.id, 0) %></td>
         <td><%= link_to "View", store_path(store) %></td>
       </tr>
     <% end %>
