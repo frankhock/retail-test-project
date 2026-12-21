@@ -31,6 +31,48 @@ class InventoryAlertsTest < ActionDispatch::IntegrationTest
     assert_alert_evidence
   end
 
+  test "the brand page links to alerts for its own products" do
+    other_brand = Brand.create!(name: "Other Brand")
+    other_product = Product.create!(name: "Oat Bars", brand: other_brand)
+    [2, 6].each do |day|
+      record_check(day, inventory_present: false)
+      record_check(day, inventory_present: false, product: other_product)
+    end
+    refresh_alerts
+
+    get brand_path(@brand)
+    assert_response :success
+    alerts_link = assert_select "a", text: "Inventory Alerts", count: 1
+    get alerts_link.first["href"]
+
+    assert_response :success
+    assert_select "tbody tr", count: 1 do
+      assert_alert_evidence
+    end
+
+    get alerts_path
+
+    assert_response :success
+    assert_select "tbody tr", count: 2
+    assert_select "tbody a", text: "Trail Mix"
+    assert_select "tbody a", text: "Oat Bars"
+  end
+
+  test "a brand with no qualifying alerts sees an empty list" do
+    quiet_brand = Brand.create!(name: "Quiet Brand")
+    quiet_product = Product.create!(name: "Oat Bars", brand: quiet_brand)
+    record_check(2, inventory_present: false, product: quiet_product)
+    [2, 6].each { |day| record_check(day, inventory_present: false) }
+    refresh_alerts
+
+    get alerts_path(brand_id: quiet_brand.id)
+
+    assert_response :success
+    assert_select "h1", text: "Inventory Alerts for Quiet Brand"
+    assert_select "p", text: "No inventory alerts yet."
+    assert_select "tbody tr", count: 0
+  end
+
   test "refresh preserves surviving alert URLs and reconciles late checks" do
     record_check(2, inventory_present: false)
     record_check(6, inventory_present: false)
@@ -84,24 +126,43 @@ class InventoryAlertsTest < ActionDispatch::IntegrationTest
   end
 
   test "the index paginates alerts newest first" do
-    observations = 153.times.map do |offset|
-      { product_id: @product.id, store_id: @store.id, event_time: Time.utc(2025, 1, 1) + offset.days,
-        inventory_present: offset % 3 == 2 }
-    end
-    TrackingEvent.insert_all!(observations)
-
+    record_checks_for_51_alerts
     refresh_alerts
     get "/alerts"
 
     assert_response :success
     assert_select "tbody tr", count: 50
     assert_select "tbody tr:first-child time", text: "2025-06-01 00:00:00"
-    next_link = assert_select %(nav[aria-label="Inventory alert pages"] a[aria-label="Next"]), count: 1
-    get next_link.first["href"]
+    follow_next_alert_page
+
     assert_response :success
     assert_select "tbody tr", count: 1 do
       assert_select "time", text: "2025-01-02 00:00:00"
     end
+  end
+
+  test "the brand filter persists to the next page and alerts open their details" do
+    record_checks_for_51_alerts
+    other_brand = Brand.create!(name: "Other Brand")
+    other_product = Product.create!(name: "Oat Bars", brand: other_brand)
+    [2, 3].each { |day| record_check(day, inventory_present: false, product: other_product) }
+    refresh_alerts
+
+    get alerts_path(brand_id: @brand.id)
+    assert_response :success
+    assert_select "tbody tr", count: 50
+    follow_next_alert_page
+
+    assert_response :success
+    assert_select "tbody tr", count: 1
+    assert_select "tbody a", text: "Trail Mix"
+    detail_link = assert_select "tbody a", text: "View", count: 1
+    get detail_link.first["href"]
+
+    assert_response :success
+    assert_select "h1", text: "Inventory Alert"
+    assert_select "a", text: "Trail Mix"
+    assert_select "time", text: "2025-01-02 00:00:00"
   end
 
   test "observations within the same second display their distinct timestamps" do
@@ -126,6 +187,19 @@ class InventoryAlertsTest < ActionDispatch::IntegrationTest
   def record_check(day, inventory_present: nil, price_cents: nil, store: @store, product: @product)
     TrackingEvent.create!(product:, store:, event_time: day && Time.utc(2025, 1, day),
       inventory_present:, price_cents:)
+  end
+
+  def record_checks_for_51_alerts
+    observations = 153.times.map do |offset|
+      { product_id: @product.id, store_id: @store.id, event_time: Time.utc(2025, 1, 1) + offset.days,
+        inventory_present: offset % 3 == 2 }
+    end
+    TrackingEvent.insert_all!(observations)
+  end
+
+  def follow_next_alert_page
+    next_link = assert_select %(nav[aria-label="Inventory alert pages"] a[aria-label="Next"]), count: 1
+    get next_link.first["href"]
   end
 
   def refresh_alerts
