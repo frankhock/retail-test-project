@@ -14,7 +14,7 @@
       <tr>
         <td><%= product.name %></td>
         <td><%= product.brand&.name %></td>
-        <td><%= product.tracking_events.inventory_checks.size %></td>
+        <td><%= @inventory_check_counts.fetch(product.id, 0) %></td>
         <td><%= link_to "View", product_path(product) %></td>
       </tr>
     <% end %>

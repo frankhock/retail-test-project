@@ -1,6 +1,7 @@
 class StoresController < ApplicationController
   def index
-    @stores = Store.all
+    @stores = Store.all.load
+    @inventory_check_counts = TrackingEvent.inventory_checks.group(:store_id).count
   end
 
   def show

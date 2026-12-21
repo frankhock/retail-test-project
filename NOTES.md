@@ -96,6 +96,20 @@ I added the two price history indexes with `WHERE price_cents IS NOT NULL`. An o
 3. Run the replay and retry without the session override. For recovery, start the task in a separate seeded database, wait for a committed checkpoint, send `SIGKILL` to its Rails process, and rerun the same task. Compare row counts and `COPY (SELECT store_id, product_id, event_time, inventory_present, price_cents FROM tracking_events ORDER BY id) TO STDOUT` across the clean and recovered databases.
 4. Import the small price CSV into the revised page database, vacuum and analyze the event table in each database, and request the two show URLs. Read query counts from the Rails `Completed` line. Count the `<tr>` elements inside each response's `<tbody>`. To inspect the revised plan, explain `SELECT * FROM tracking_events WHERE product_id = 6 AND price_cents IS NOT NULL ORDER BY event_time DESC NULLS LAST, id DESC LIMIT 50` and the matching `COUNT(*)` without ordering or a limit. Repeat with `store_id = 1` and with `inventory_present IS NOT NULL`.
 
+### Catalog requests
+
+The catalog pages now fetch counts with grouped queries. The product catalog preloads brands, and the brand detail page uses the same loaded products for its total and its table. Inventory counts include both stock outcomes and exclude price-only checks.
+
+| Page | Before queries | After queries | Before median | After median |
+| --- | ---: | ---: | ---: | ---: |
+| `/` | 102 | 2 | 361.8 ms | 36.8 ms |
+| `/stores` | 102 | 2 | 360.4 ms | 37.9 ms |
+| `/products` | 272 | 3 | 494.9 ms | 40.5 ms |
+| `/brands` | 46 | 2 | 11.4 ms | 3.2 ms |
+| `/brands/6` | 9 | 3 | 14.4 ms | 11.0 ms |
+
+I measured in-process Rails integration requests in Docker Compose with info logging, one warm-up and seven timed requests per page on each version. Both versions used the same database with 1,000,000 inventory checks and six price-only checks. Query counts are database SELECTs. The original product index also had 181 query-cache hits per request. The displayed rows and counts matched on every measured page.
+
 ## Objective two assumptions
 
 - Evaluate inventory checks with an `event_time` in ascending order for each store and product. Skip undated and price-only checks. Compare consecutive observations even when their dates are days apart.
