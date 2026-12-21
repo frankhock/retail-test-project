@@ -1,6 +1,4 @@
 class AlertsController < ApplicationController
-  include Pageable
-
   def index
     @pagy, @alerts = paginate(
       InventoryAlert.includes(:store, product: :brand).order(second_event_time: :desc, id: :desc),

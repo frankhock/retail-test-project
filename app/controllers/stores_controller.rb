@@ -1,6 +1,4 @@
 class StoresController < ApplicationController
-  include Pageable
-
   def index
     @stores = Store.all
   end
