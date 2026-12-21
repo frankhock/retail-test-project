@@ -1,0 +1,22 @@
+<h1>Inventory Alert</h1>
+
+<dl>
+  <dt>Brand</dt>
+  <dd><%= link_to @alert.brand.name, brand_path(@alert.brand) %></dd>
+
+  <dt>Store</dt>
+  <dd><%= link_to @alert.store.address, store_path(@alert.store) %></dd>
+
+  <dt>Product</dt>
+  <dd><%= link_to @alert.product.name, product_path(@alert.product) %></dd>
+
+  <dt>First Out-of-stock Check</dt>
+  <dd><%= alert_observation_time @alert.first_event_time %></dd>
+
+  <dt>Second Out-of-stock Check</dt>
+  <dd><%= alert_observation_time @alert.second_event_time %></dd>
+</dl>
+
+<nav class="detail-navigation" aria-label="Related pages">
+  <%= link_to "Back to Inventory Alerts", alerts_path %>
+</nav>

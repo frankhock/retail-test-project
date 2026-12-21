@@ -1,6 +1,4 @@
 class ProductsController < ApplicationController
-  include Pageable
-
   def index
     @products = Product.all
   end

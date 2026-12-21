@@ -28,12 +28,12 @@ To replace a partial import, read `last_record_number` in `tracking_event_import
 
 ### Reset tracking events in Docker development
 
-To start both CSV imports over, back up any tracking data you want to keep, then clear the events and their import checkpoints together. The seeded stores, products, and brands stay available for matching.
+To start both CSV imports over, back up any tracking data you want to keep, then clear the events, import checkpoints, and inventory alerts together. The seeded stores, products, and brands stay available for matching.
 
 ```bash
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U retail \
   -d retail_test_project_development \
-  -c 'TRUNCATE TABLE public.tracking_event_imports, public.tracking_events RESTART IDENTITY;'
+  -c 'TRUNCATE TABLE public.tracking_event_imports, public.tracking_events, public.inventory_alerts RESTART IDENTITY;'
 ```
 
 Run the bundled inventory and sample price imports using the [Compose import commands](README.md#local-development-with-docker-compose). On a fresh seed, these files produce 1,000,006 tracking events and two completed import checkpoints.
@@ -94,6 +94,13 @@ I added the two price history indexes with `WHERE price_cents IS NOT NULL`. An o
 3. Run the replay and retry without the session override. For recovery, start the task in a separate seeded database, wait for a committed checkpoint, send `SIGKILL` to its Rails process, and rerun the same task. Compare row counts and `COPY (SELECT store_id, product_id, event_time, inventory_present, price_cents FROM tracking_events ORDER BY id) TO STDOUT` across the clean and recovered databases.
 4. Import the small price CSV into the revised page database, vacuum and analyze the event table in each database, and request the two show URLs. Read query counts from the Rails `Completed` line. Count the `<tr>` elements inside each response's `<tbody>`. To inspect the revised plan, explain `SELECT * FROM tracking_events WHERE product_id = 6 AND price_cents IS NOT NULL ORDER BY event_time DESC NULLS LAST, id DESC LIMIT 50` and the matching `COUNT(*)` without ordering or a limit. Repeat with `store_id = 1` and with `inventory_present IS NOT NULL`.
 
-## Alert ordering
+## Objective two assumptions
 
-The importer parses the CSV date into `event_time`, so rows for the same store and product on the same date tie. Define how these ties affect the [consecutive out-of-stock alert](README.md#second-objective-alert-system) before using same-day rows to trigger alerts.
+- Evaluate inventory checks with an `event_time` in ascending order for each store and product. Skip undated and price-only checks. Compare consecutive observations even when their dates are days apart.
+- Count a timestamp once. Every inventory check at that timestamp must be out of stock for it to extend the streak. Any in-stock check at that timestamp breaks the streak. The bundled CSV provides dates only, and row order supplies no within-date chronology.
+- Create one alert on the second timestamp in an out-of-stock streak. A later in-stock observation allows a new streak to trigger another alert.
+- Save the alert in the app for the product's brand. The index and detail pages show the brand, store, product, and triggering observations.
+- Reconcile alerts when late inventory checks change prior streaks. Remove an alert if the new sequence no longer supports it. A later recovery leaves the alert in history if the triggering streak still qualifies.
+- Include inventory checks that were already in the database when the feature shipped, including streaks that ended before alerts existed.
+- Refresh after a CSV with an `Inventory Present` column finishes. An interrupted import keeps any committed event batches. The next successful inventory import or a manual refresh includes those batches. Each refresh uses the committed history visible when it runs. See the [alert refresh decision](docs/adr/0002-reconcile-inventory-alerts-at-import-completion.md).
+- A read-only scan of the bundled CSV yielded 27,167 qualifying streaks under these rules. Use this as the expected alert count for a fresh seed followed by that import.
