@@ -59,6 +59,15 @@ I’d check the existing catalog for missing names and within-brand duplicates, 
 
 All 226 product names in the bundled catalog are distinct across 45 brands. The CSV identifies products by name alone, so the importer would reject a name shared by multiple brands as ambiguous. A stable product identifier, or a brand identifier alongside `Product Name`, would let the importer match those rows.
 
+## Development workflow
+
+I deferred local lint setup to focus on the core features. A shared lint command would give agents faster feedback on Ruby style before review. I’d set it up in four steps.
+
+1. Install Lefthook to manage local Git hooks.
+2. Set up RuboCop and record the project’s Ruby style conventions in `.rubocop.yml`.
+3. Add a `bin/lint` wrapper for RuboCop and have the Lefthook pre-commit hook call it for changed Ruby files.
+4. Update `AGENTS.md` to tell agents to run `bin/lint` whenever they implement a feature.
+
 ## Supporting materials
 
 I used the Matt Pocock skills to produce the issue drafts in `.scratch/`, the Markdown files under `docs/` (including the ADRs), and `GLOSSARY.md`. I kept these working documents in the repository and pull request to give reviewers more context for the take-home. On a long-lived project, I’d keep whichever documents the team expects to use and maintain.
