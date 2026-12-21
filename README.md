@@ -56,7 +56,9 @@ To import another CSV, pass a path visible to the `web` container.
 docker compose exec web bin/rails 'tracking_events:import[path/to/checks.csv]'
 ```
 
-Include `Address`, `Product Name`, and `Date`, plus `Inventory Present`, `Price`, or both. Use plain USD amounts such as `0` or `12.50` in `Price`. Leave a check blank when it was absent. Each record must supply at least one valid check, and an invalid supplied value rejects the entire record.
+Include `Address`, `Product Name`, and `Date` (`YYYY-MM-DD`), plus `Inventory Present`, `Price`, or both. Match store addresses and product names exactly.
+
+Inventory checks accept `true`/`false`, `t`/`f`, or `1`/`0`, regardless of case. Use plain USD amounts such as `0` or `12.50` in `Price`, with at least one digit before the decimal point, up to two decimal places, and a maximum of `21474836.47`. Leave an absent check blank. Each record must supply at least one valid check, and an invalid supplied value rejects the entire record.
 
 To add six sample price checks for the Bagshot Row store (ID 1 on a fresh seed), run:
 

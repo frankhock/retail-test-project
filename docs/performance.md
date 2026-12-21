@@ -56,3 +56,17 @@ I added the two price history indexes with `WHERE price_cents IS NOT NULL`. An o
 A read-only scan of the bundled CSV found 942,449 distinct store, product, and date combinations. Of these, 55,308 appear more than once and 18,062 include both in-stock and out-of-stock checks. Applying the alert rules to the CSV yields 27,167 qualifying streaks.
 
 I ran `tracking_events:import` with the automatic refresh introduced in `292cd86` in ARM64 Docker Compose on an Apple M3 Pro with Ruby 4.0.9, PostgreSQL 16.16, and synchronous commits enabled. The separate seeded database started with 101 stores, 226 products, and no tracking history. The import took **49.815 s** from task invocation through completion, including **1.707 s** in inventory alert reconciliation. It accepted all 1,000,000 events and saved **27,167 inventory alerts**. The unchanged replay took **0.262 s**, processed zero records, and preserved the event count, alert IDs and contents, and completed checkpoint.
+
+## Catalog requests
+
+The catalog pages fetch counts with grouped queries. The product catalog preloads brands, and the brand detail page uses the same loaded products for its total and its table. Inventory counts include both stock outcomes and exclude price-only checks.
+
+| Page | Before SELECTs | After SELECTs | Before median | After median |
+| --- | ---: | ---: | ---: | ---: |
+| `/` | 102 | 2 | 361.8 ms | 36.8 ms |
+| `/stores` | 102 | 2 | 360.4 ms | 37.9 ms |
+| `/products` | 272 | 3 | 494.9 ms | 40.5 ms |
+| `/brands` | 46 | 2 | 11.4 ms | 3.2 ms |
+| `/brands/6` | 9 | 3 | 14.4 ms | 11.0 ms |
+
+I measured in-process Rails integration requests in Docker Compose with info logging, one warm-up and seven timed requests per page on each version. Both versions used the same database with 1,000,000 inventory checks and six price-only checks. The original product index also had 181 query-cache hits per request. The displayed rows and counts matched on every measured page.
