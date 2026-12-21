@@ -1,0 +1,10 @@
+<% section_id = "#{check_type}-checks" %>
+<section id="<%= section_id %>" aria-labelledby="<%= section_id %>-heading">
+  <h2 id="<%= section_id %>-heading"><%= check_type.capitalize %> Checks</h2>
+  <% if pagination.count.zero? %>
+    <p>No <%= check_type %> checks yet.</p>
+  <% else %>
+    <%= yield %>
+    <%== pagination.series_nav(aria_label: "#{check_type.capitalize} check pages", fragment: section_id) if pagination.last > 1 %>
+  <% end %>
+</section>

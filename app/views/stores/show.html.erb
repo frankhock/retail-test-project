@@ -10,61 +10,49 @@
   <%= @inventory_pagy.count %>
 </p>
 
-<section id="inventory-checks" aria-labelledby="inventory-checks-heading">
-  <h2 id="inventory-checks-heading">Inventory Checks</h2>
-  <% if @inventory_pagy.count.zero? %>
-    <p>No inventory checks yet.</p>
-  <% else %>
-    <table>
-      <thead>
+<%= render "tracking_events/check_history", check_type: "inventory", pagination: @inventory_pagy do %>
+  <table>
+    <thead>
+      <tr>
+        <th>Event Time</th>
+        <th>Inventory Present?</th>
+        <th>Product</th>
+        <th>Brand</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @inventory_checks.each do |event| %>
         <tr>
-          <th>Event Time</th>
-          <th>Inventory Present?</th>
-          <th>Product</th>
-          <th>Brand</th>
+          <td><%= format_event_time(event.event_time) %></td>
+          <td><%= event.inventory_present ? "Yes" : "No" %></td>
+          <td><%= link_to event.product.name, product_path(event.product) %></td>
+          <td><%= event.product.brand&.name %></td>
         </tr>
-      </thead>
-      <tbody>
-        <% @inventory_checks.each do |event| %>
-          <tr>
-            <td><%= format_event_time(event.event_time) %></td>
-            <td><%= event.inventory_present ? "Yes" : "No" %></td>
-            <td><%= link_to event.product.name, product_path(event.product) %></td>
-            <td><%= event.product.brand&.name %></td>
-          </tr>
-        <% end %>
-      </tbody>
-    </table>
-    <%== @inventory_pagy.series_nav(aria_label: "Inventory check pages", fragment: "inventory-checks") if @inventory_pagy.last > 1 %>
-  <% end %>
-</section>
+      <% end %>
+    </tbody>
+  </table>
+<% end %>
 
-<section id="price-checks" aria-labelledby="price-checks-heading">
-  <h2 id="price-checks-heading">Price Checks</h2>
-  <% if @price_pagy.count.zero? %>
-    <p>No price checks yet.</p>
-  <% else %>
-    <table>
-      <thead>
+<%= render "tracking_events/check_history", check_type: "price", pagination: @price_pagy do %>
+  <table>
+    <thead>
+      <tr>
+        <th>Event Time</th>
+        <th>Price</th>
+        <th>Product</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @price_checks.each do |event| %>
         <tr>
-          <th>Event Time</th>
-          <th>Price</th>
-          <th>Product</th>
+          <td><%= format_event_time(event.event_time) %></td>
+          <td><%= format_price(event.price_cents) %></td>
+          <td><%= link_to event.product.name, product_path(event.product) %></td>
         </tr>
-      </thead>
-      <tbody>
-        <% @price_checks.each do |event| %>
-          <tr>
-            <td><%= format_event_time(event.event_time) %></td>
-            <td><%= format_price(event.price_cents) %></td>
-            <td><%= link_to event.product.name, product_path(event.product) %></td>
-          </tr>
-        <% end %>
-      </tbody>
-    </table>
-    <%== @price_pagy.series_nav(aria_label: "Price check pages", fragment: "price-checks") if @price_pagy.last > 1 %>
-  <% end %>
-</section>
+      <% end %>
+    </tbody>
+  </table>
+<% end %>
 
 <nav class="detail-navigation" aria-label="Related pages">
   <%= link_to "Back to Stores", stores_path %>
