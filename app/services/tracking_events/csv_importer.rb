@@ -6,7 +6,8 @@ module TrackingEvents
     class InvalidCsv < StandardError; end
 
     REQUIRED_HEADERS = ["Address", "Product Name", "Date"].freeze
-    CHECK_HEADERS = ["Inventory Present", "Price"].freeze
+    INVENTORY_HEADER = "Inventory Present".freeze
+    CHECK_HEADERS = [INVENTORY_HEADER, "Price"].freeze
     INVENTORY_VALUES = {
       "0" => false,
       "1" => true,
@@ -110,7 +111,7 @@ module TrackingEvents
       progress.with_lock(requires_new: true) do
         next if progress.completed?
 
-        InventoryAlerts::Refresh.call if headers.include?("Inventory Present")
+        InventoryAlerts::Refresh.call if headers.include?(INVENTORY_HEADER)
         progress.update!(completed: true)
       end
     end
@@ -144,7 +145,7 @@ module TrackingEvents
       event_time = parse_date(row["Date"])
       return nil, "invalid date" unless event_time
 
-      inventory = row["Inventory Present"]
+      inventory = row[INVENTORY_HEADER]
       inventory_present = INVENTORY_VALUES[inventory&.downcase]
       return nil, "invalid inventory value" if inventory_present.nil? && inventory.present?
 
