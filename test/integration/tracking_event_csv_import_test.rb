@@ -34,6 +34,9 @@ class TrackingEventCsvImportTest < ActionDispatch::IntegrationTest
 
   test "the import task accepts a price-only CSV and stores exact cents" do
     task = import_task
+    [2, 3].each do |day|
+      TrackingEvent.create!(product: @product, store: @store, event_time: Time.utc(2025, 1, day), inventory_present: false)
+    end
 
     with_csv(<<~CSV) do |path|
       Address,Product Name,Date,Price
@@ -49,8 +52,34 @@ class TrackingEventCsvImportTest < ActionDispatch::IntegrationTest
       end
     end
 
+    get alerts_path
+    assert_select "p", text: "No inventory alerts yet."
     assert_equal [[nil, 0], [nil, 1240], [nil, 2147483647]],
-      @product.tracking_events.order(:event_time).pluck(:inventory_present, :price_cents)
+      @product.tracking_events.price_checks.order(:event_time).pluck(:inventory_present, :price_cents)
+  end
+
+  test "an inventory import updates the alert pages and a completed replay skips reconciliation" do
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present,Price
+      10 Market Street,Trail Mix,2025-01-06,False,3.49
+      10 Market Street,Trail Mix,2025-01-02,False,
+    CSV
+      TrackingEvents::CsvImporter.new(path).call
+
+      get alerts_path
+      assert_response :success
+      alert_link = assert_select("tbody a[href^='/alerts/']", count: 1).first["href"]
+      get alert_link
+      assert_response :success
+      assert_select "time", text: "2025-01-02 00:00:00"
+      assert_select "time", text: "2025-01-06 00:00:00"
+
+      TrackingEvent.create!(product: @product, store: @store, event_time: Time.utc(2025, 1, 4), inventory_present: true)
+      assert_equal 0, TrackingEvents::CsvImporter.new(path).call.processed_count
+
+      get alert_link
+      assert_response :success
+    end
   end
 
   test "product and store histories show the checks supplied by each CSV record" do
@@ -128,16 +157,24 @@ class TrackingEventCsvImportTest < ActionDispatch::IntegrationTest
   end
 
   test "retry rolls back an interrupted batch and skips committed rejections" do
-    contents = csv_with_one_full_batch +
+    contents = <<~CSV
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail Mix,2025-01-02,False
+      10 Market Street,Trail Mix,2025-01-03,False
+    CSV
+    contents += "10 Market Street,Trail Mix,2025-01-03,invalid\n" * 998 +
       "New Market Street,Trail Mix,2025-01-04,True\n" * 1_000 +
+      "10 Market Street,Trail Mix,2025-01-03,True\n" +
+      "10 Market Street,Trail Mix,2025-01-04,False\n" +
       "10 Market Street,Trail Mix,2025-01-05,False\n"
 
     with_csv(contents.gsub("\n", "\r\n")) do |path|
       TrackingEvents::CsvImporter.new(path).call
     end
-    clean_events = @product.tracking_events.order(:event_time).pluck(:event_time, :inventory_present)
-    assert_equal 2, clean_events.size
+    clean_events = @product.tracking_events.order(:event_time, :id).pluck(:event_time, :inventory_present)
+    assert_equal 5, clean_events.size
     TrackingEvent.where(product: @product).delete_all
+    InventoryAlert.where(product: @product).delete_all
 
     with_csv(contents) do |path|
       connection = TrackingEventImport.lease_connection
@@ -147,7 +184,7 @@ class TrackingEventCsvImportTest < ActionDispatch::IntegrationTest
         :tracking_event_imports, "fingerprint <> #{fingerprint} OR last_record_number <= 2001", name: constraint
       )
       begin
-        assert_difference("TrackingEvent.count", 1) do
+        assert_difference("TrackingEvent.count", 2) do
           error = assert_raises(ActiveRecord::StatementInvalid) { TrackingEvents::CsvImporter.new(path).call }
           assert_match constraint, error.message
         end
@@ -155,13 +192,76 @@ class TrackingEventCsvImportTest < ActionDispatch::IntegrationTest
         connection.remove_check_constraint(:tracking_event_imports, name: constraint)
       end
 
+      get alerts_path
+      assert_select "p", text: "No inventory alerts yet."
       Store.create!(address: "New Market Street")
 
-      assert_difference("TrackingEvent.count", 1) do
+      assert_difference("TrackingEvent.count", 3) do
         report = TrackingEvents::CsvImporter.new(path).call
-        assert_equal 1, report.processed_count
+        assert_equal 3, report.processed_count
       end
-      assert_equal clean_events, @product.tracking_events.order(:event_time).pluck(:event_time, :inventory_present)
+      assert_equal clean_events, @product.tracking_events.order(:event_time, :id).pluck(:event_time, :inventory_present)
+
+      get alerts_path
+      assert_select "tbody tr", count: 1 do
+        assert_select "time", text: "2025-01-04 00:00:00"
+        assert_select "time", text: "2025-01-05 00:00:00"
+      end
+    end
+  end
+
+  test "a failed alert refresh leaves committed events for an unchanged retry" do
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail Mix,2025-01-02,False
+      10 Market Street,Trail Mix,2025-01-06,False
+    CSV
+      connection = InventoryAlert.lease_connection
+      constraint = "interrupt_inventory_alert_refresh"
+      connection.add_check_constraint(:inventory_alerts, "product_id <> #{@product.id}", name: constraint)
+      begin
+        assert_difference("TrackingEvent.count", 2) do
+          error = assert_raises(ActiveRecord::StatementInvalid) { TrackingEvents::CsvImporter.new(path).call }
+          assert_match constraint, error.message
+        end
+      ensure
+        connection.remove_check_constraint(:inventory_alerts, name: constraint)
+      end
+
+      get alerts_path
+      assert_select "p", text: "No inventory alerts yet."
+
+      assert_no_difference("TrackingEvent.count") do
+        assert_equal 0, TrackingEvents::CsvImporter.new(path).call.processed_count
+      end
+
+      get alerts_path
+      assert_select "tbody tr", count: 1 do
+        assert_select "time", text: "2025-01-02 00:00:00"
+        assert_select "time", text: "2025-01-06 00:00:00"
+      end
+    end
+  end
+
+  test "a failed completion checkpoint rolls back the alert refresh" do
+    with_csv(<<~CSV) do |path|
+      Address,Product Name,Date,Inventory Present
+      10 Market Street,Trail Mix,2025-01-02,False
+      10 Market Street,Trail Mix,2025-01-06,False
+    CSV
+      connection = TrackingEventImport.lease_connection
+      fingerprint = connection.quote(Digest::SHA256.file(path).hexdigest)
+      connection.add_check_constraint(
+        :tracking_event_imports, "fingerprint <> #{fingerprint} OR NOT completed", name: "interrupt_import_completion"
+      )
+
+      assert_difference("TrackingEvent.count", 2) do
+        error = assert_raises(ActiveRecord::StatementInvalid) { TrackingEvents::CsvImporter.new(path).call }
+        assert_match "interrupt_import_completion", error.message
+      end
+
+      get alerts_path
+      assert_select "p", text: "No inventory alerts yet."
     end
   end
 

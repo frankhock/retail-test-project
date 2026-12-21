@@ -7,15 +7,19 @@ class ConcurrentInventoryCsvImportTest < ActiveSupport::TestCase
   self.fixture_table_names = []
   self.use_transactional_tests = false
 
-  test "two simultaneous imports of the same file commit each batch once" do
+  test "concurrent imports of the same file commit each batch once and reconcile after a manual refresh" do
     brand = Brand.create!(name: "Concurrent Import Brand")
     product = Product.create!(name: "Concurrent Import Product", brand: brand)
     store = Store.create!(address: "10 Concurrent Import Street")
+    [1, 2].each do |day|
+      TrackingEvent.create!(product:, store:, event_time: Time.utc(2025, 1, day), inventory_present: false)
+    end
 
     Tempfile.create(["concurrent-inventory", ".csv"]) do |file|
       file.write("Address,Product Name,Date,Inventory Present\n")
       file.write("#{store.address},#{product.name},2025-01-02,True\n" * 1_000)
       file.write("#{store.address},#{product.name},2025-01-03,False\n")
+      file.write("#{store.address},#{product.name},2025-01-04,False\n")
       file.flush
       path = file.path
       fingerprint = Digest::SHA256.file(path).hexdigest
@@ -34,16 +38,19 @@ class ConcurrentInventoryCsvImportTest < ActiveSupport::TestCase
 
       connection = TrackingEvent.lease_connection
       connection.transaction do
-        # Hold back the first insert until both importers are waiting on database locks.
-        connection.execute("LOCK TABLE tracking_events IN SHARE MODE")
+        # Hold the manual refresh open while the importers commit batches and try to finish.
+        InventoryAlerts::Refresh.call
+        assert_equal [[Time.utc(2025, 1, 1), Time.utc(2025, 1, 2)]], alert_triggers(product)
         worker_pids = Timeout.timeout(5) { workers.map { ready.pop } }
         start.close
         wait_for_blocked_imports(connection, worker_pids)
+        assert_equal 1_004, product.tracking_events.count
       end
 
       reports = workers.map(&:value)
-      assert_equal 1_001, reports.sum(&:created_count)
-      assert_equal({ true => 1_000, false => 1 }, product.tracking_events.group(:inventory_present).count)
+      assert_equal 1_002, reports.sum(&:created_count)
+      assert_equal({ true => 1_000, false => 4 }, product.tracking_events.group(:inventory_present).count)
+      assert_equal [[Time.utc(2025, 1, 3), Time.utc(2025, 1, 4)]], alert_triggers(product)
     ensure
       start&.close
       workers&.each { |worker| worker.join if worker.alive? }
@@ -51,6 +58,7 @@ class ConcurrentInventoryCsvImportTest < ActiveSupport::TestCase
     end
   ensure
     if product
+      InventoryAlert.where(product: product).delete_all
       TrackingEvent.where(product: product).delete_all
       product.destroy!
     end
@@ -59,6 +67,10 @@ class ConcurrentInventoryCsvImportTest < ActiveSupport::TestCase
   end
 
   private
+
+  def alert_triggers(product)
+    InventoryAlert.uncached { InventoryAlert.where(product:).pluck(:first_event_time, :second_event_time) }
+  end
 
   def wait_for_blocked_imports(connection, worker_pids)
     TrackingEvent.uncached do

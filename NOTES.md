@@ -24,6 +24,8 @@ The importer loads the store and product lookups once and streams the CSV in bat
 
 Keep the input unchanged throughout the run, including while the importer fingerprints it. An unchanged retry scans past the checkpoint and starts writing at the first uncommitted batch. A retry produces the same events as a clean run when store and product matches stay the same across attempts. Each attempt loads the current catalog, and the outcomes of committed records are final. A completed file returns after fingerprinting, even when supplied under another path.
 
+The importer locks the checkpoint again at completion. For a CSV with an `Inventory Present` column, it runs the same reconciliation as `inventory_alerts:refresh` in the transaction that marks the checkpoint complete. Price-only imports skip this step. If reconciliation fails, the checkpoint stays open and an unchanged retry reconciles the saved event batches. Use the manual task to refresh history for a file whose checkpoint was completed before automatic refresh was added.
+
 To replace a partial import, read `last_record_number` in `tracking_event_imports` for the original file's SHA-256 hex digest. Record 1 is the header. Put the header, corrected rejected records, and any records after the checkpoint into a new CSV and finish the import with that file. Once the replacement is imported, reusing the original can duplicate the records after its checkpoint. Editing the full file also changes its fingerprint and imports every accepted record again.
 
 ### Reset tracking events in Docker development
@@ -104,3 +106,7 @@ I added the two price history indexes with `WHERE price_cents IS NOT NULL`. An o
 - Include inventory checks that were already in the database when the feature shipped, including streaks that ended before alerts existed.
 - Refresh after a CSV with an `Inventory Present` column finishes. An interrupted import keeps any committed event batches. The next successful inventory import or a manual refresh includes those batches. Each refresh uses the committed history visible when it runs. See the [alert refresh decision](docs/adr/0002-reconcile-inventory-alerts-at-import-completion.md).
 - A read-only scan of the bundled CSV yielded 27,167 qualifying streaks under these rules. Use this as the expected alert count for a fresh seed followed by that import.
+
+### Objective two import verification
+
+I ran `tracking_events:import` in ARM64 Docker Compose on an Apple M3 Pro with Ruby 4.0.9, PostgreSQL 16.16, and synchronous commits enabled. The separate seeded database started with 101 stores, 226 products, and no tracking history. The import took **49.815 s** from task invocation through completion, including **1.707 s** in inventory alert reconciliation. It accepted all 1,000,000 events and saved **27,167 inventory alerts**. The unchanged replay took **0.262 s**, processed zero records, and preserved the event count, alert IDs and contents, and completed checkpoint.

@@ -4,9 +4,9 @@
 
 **Blocked by:** 01: Backfill and browse inventory alerts
 
-**Status:** ready-for-agent
+**Status:** complete
 
-- [ ] Run the same reconciliation used by `inventory_alerts:refresh` once when a CSV with an `Inventory Present` column finishes. A CSV with only a `Price` check column skips the refresh. An unchanged replay of a completed file retains the existing fast path.
-- [ ] Commit the refresh and the completed import checkpoint together. If the refresh fails, event batches already committed remain available and retrying the unchanged file completes the refresh without duplicating events or alerts.
-- [ ] Verify that an interrupted import retains its committed history and that a successful retry brings the alert pages in line with that history. Verify that concurrent completion or manual refresh does not introduce duplicate alerts or leave stale results after the final successful refresh.
-- [ ] Import the bundled million-row CSV into a fresh seeded Compose database. Verify that it yields 27,167 Inventory Alerts and that an unchanged replay preserves them. Record total import and refresh time in the interview notes.
+- [x] Run the same reconciliation used by `inventory_alerts:refresh` once when a CSV with an `Inventory Present` column finishes. A CSV with only a `Price` check column skips the refresh. An unchanged replay of a completed file retains the existing fast path.
+- [x] Commit the refresh and the completed import checkpoint together. If the refresh fails, event batches already committed remain available and retrying the unchanged file completes the refresh without duplicating events or alerts.
+- [x] Verify that an interrupted import retains its committed history and that a successful retry brings the alert pages in line with that history. Verify that concurrent completion or manual refresh does not introduce duplicate alerts or leave stale results after the final successful refresh.
+- [x] Import the bundled million-row CSV into a fresh seeded Compose database. Verify that it yields 27,167 Inventory Alerts and that an unchanged replay preserves them. Record total import and refresh time in the interview notes.
