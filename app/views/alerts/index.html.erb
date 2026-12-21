@@ -1,4 +1,4 @@
-<h1>Inventory Alerts</h1>
+<h1>Inventory Alerts<%= " for #{@brand.name}" if @brand %></h1>
 
 <% if @pagy.count.zero? %>
   <p>No inventory alerts yet.</p>
