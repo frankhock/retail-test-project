@@ -78,7 +78,7 @@ module TrackingEvents
           created_count += inserted_count
         end
 
-        progress.update!(completed: true)
+        complete_import(progress, headers)
       end
 
       Report.new(processed_count, created_count, rejections)
@@ -103,6 +103,15 @@ module TrackingEvents
         progress.update!(last_record_number: last_record_number)
 
         [pending_records.size, events.size]
+      end
+    end
+
+    def complete_import(progress, headers)
+      progress.with_lock(requires_new: true) do
+        next if progress.completed?
+
+        InventoryAlerts::Refresh.call if headers.include?("Inventory Present")
+        progress.update!(completed: true)
       end
     end
 

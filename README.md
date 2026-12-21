@@ -64,7 +64,7 @@ docker compose exec web bin/rails 'tracking_events:import[price_checks_store_1.c
 
 In the quoted task argument, escape commas in the path as `\,`. The task reports skipped records by reason, numbering CSV records starting with the header as record 1. Invalid headers or malformed CSV cause the task to exit with an error. A parsing error reports the results of batches committed by that run.
 
-Retry an interrupted import with the same unchanged file. A replay of a completed file creates zero events. See the [import notes](NOTES.md#tracking-event-imports) for how to submit corrections after a partial import.
+An import with an `Inventory Present` column refreshes inventory alerts at completion. Retry an interrupted import or a failed alert refresh with the same unchanged file. A completed replay skips both event insertion and alert refresh. See the [import notes](NOTES.md#tracking-event-imports) for how to submit corrections after a partial import.
 
 To backfill alerts from existing tracking history or reconcile alerts after correcting that history, run:
 
