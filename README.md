@@ -1,6 +1,6 @@
 # Retail Inventory Tracking System
 
-The [interview submission notes](NOTES.md) cover how to try the solution, the assumptions behind it, and the performance measurements.
+The [interview submission notes](NOTES.md) cover the design decisions, assumptions, and performance measurements.
 
 ## Project Overview
 
@@ -35,6 +35,22 @@ bin/dev --docker
 
 Open [http://localhost:3000](http://localhost:3000). Rails prepares and seeds the development database on the first boot. Edit files in your checkout and refresh the page to see changes.
 
+#### Try the solution
+
+On a freshly seeded development database, run both imports from the project root.
+
+```bash
+docker compose exec web bin/rails tracking_events:import
+docker compose exec web bin/rails 'tracking_events:import[price_checks_store_1.csv]'
+```
+
+The imports create 1,000,006 tracking events and 27,167 inventory alerts.
+
+- Open [Bagshot Row’s price history](http://localhost:3000/stores/1#price-checks) to see six price checks, including `$0.00` for Hobbiton Seed Cakes.
+- Open [Inventory Alerts](http://localhost:3000/alerts) and select **View** to see the brand, store, product, and both triggering checks. The **Inventory Alerts** link on a brand page opens its filtered list.
+
+#### Development commands
+
 To browse the development database with a local PostgreSQL client, connect to `127.0.0.1` on port `5433`. Use `retail_test_project_development` as the database and `retail` for both the username and password.
 
 If you change the Gemfile, update the lockfile and rebuild the development image.
@@ -42,12 +58,6 @@ If you change the Gemfile, update the lockfile and rebuild the development image
 ```bash
 docker compose run --rm --no-deps -e BUNDLE_FROZEN=false web bundle lock
 bin/dev --docker
-```
-
-To import the tracking events, run:
-
-```bash
-docker compose exec web bin/rails tracking_events:import
 ```
 
 To import another CSV, pass a path visible to the `web` container.
@@ -60,12 +70,6 @@ Include `Address`, `Product Name`, and `Date` (`YYYY-MM-DD`), plus `Inventory Pr
 
 Inventory checks accept `true`/`false`, `t`/`f`, or `1`/`0`, regardless of case. Use plain USD amounts such as `0` or `12.50` in `Price`, with at least one digit before the decimal point, up to two decimal places, and a maximum of `21474836.47`. Leave an absent check blank. Each record must supply at least one valid check, and an invalid supplied value rejects the entire record.
 
-To add six sample price checks for the Bagshot Row store (ID 1 on a fresh seed), run:
-
-```bash
-docker compose exec web bin/rails 'tracking_events:import[price_checks_store_1.csv]'
-```
-
 In the quoted task argument, escape commas in the path as `\,`. The task reports skipped records by reason, numbering CSV records starting with the header as record 1. Invalid headers or malformed CSV cause the task to exit with an error. A parsing error reports the results of batches committed by that run.
 
 An import with an `Inventory Present` column refreshes inventory alerts at completion. Retry an interrupted import or a failed alert refresh with the same unchanged file. A completed replay skips both event insertion and alert refresh. See the [import notes](NOTES.md#tracking-event-imports) for how to submit corrections after a partial import.
@@ -76,7 +80,7 @@ To backfill alerts from existing tracking history or reconcile alerts after corr
 docker compose exec web bin/rails inventory_alerts:refresh
 ```
 
-Open [Inventory Alerts](http://localhost:3000/alerts) to browse the results.
+If you loaded the bundled inventory CSV with the original importer, use this refresh command on your existing history. Replaying the CSV would duplicate those events because the original importer recorded no checkpoints.
 
 Run the Rails test suite with:
 ```bash
@@ -107,6 +111,9 @@ rbenv local 4.0.9
 ```
 
 #### Installation
+
+Start PostgreSQL and make sure Rails can connect as a role with permission to create databases. By default, Rails connects over a local socket using your operating system username as the PostgreSQL role. Set `PGHOST`, `PGPORT`, `PGUSER`, and `PGPASSWORD` as needed for your local instance.
+
 ```bash
 # Install dependencies
 bundle install
@@ -121,10 +128,14 @@ Start the local Rails server with `bin/dev`.
 
 #### Importing Tracking Events
 
-To import the million-row CSV file:
+To load the bundled inventory and sample price checks, run both imports from the project root.
+
 ```bash
 bin/rails tracking_events:import
+bin/rails 'tracking_events:import[price_checks_store_1.csv]'
 ```
+
+See [Try the solution](#try-the-solution) for the expected counts and pages to open.
 
 ## Objectives
 
