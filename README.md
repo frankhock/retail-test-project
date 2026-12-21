@@ -1,5 +1,7 @@
 # Retail Inventory Tracking System
 
+The [interview submission notes](NOTES.md) cover how to try the solution, the assumptions behind it, and the performance measurements.
+
 ## Project Overview
 
 This project simulates a simplified retail inventory-tracking system. You are provided with:
